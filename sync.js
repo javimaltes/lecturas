@@ -390,6 +390,17 @@ const Sync = (() => {
     setInterval(() => { if (document.visibilityState === 'visible') programar(100); }, 5 * 60 * 1000);
   }
 
-  return { arrancar, sincronizar, htmlAjustes, programar };
+  /** Para «Comprobar servicios»: ¿la clave y el repositorio funcionan? */
+  async function comprobar() {
+    const c = conf();
+    if (!c) return { estado: 'sin', detalle: 'No está activada en este dispositivo' };
+    try {
+      const info = await comprobarRepo(c);
+      return { estado: 'ok', detalle: `${info.full_name || c.repo}, ${info.private ? 'privado' : 'público'}, con permiso para escribir` };
+    } catch (e) {
+      return { estado: 'mal', detalle: e.message || String(e) };
+    }
+  }
+  return { arrancar, sincronizar, htmlAjustes, programar, comprobar };
 })();
 window.Sync = Sync;

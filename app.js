@@ -169,6 +169,7 @@ function nuevoLibro(d = {}, estado = 'Cajón de sastre') {
     portada: d.portada || '', estado, procedencia: 'Mío', lugar: '', fechaDevolucion: null,
     paginaActual: 0, fechaProgreso: null, notas: d.notas || '', fechaInicio: estado === 'Leyendo' ? ahora() : null,
     fechaFin: estado === 'Leído' ? ahora() : null, fechaAlta: ahora(), etiquetas: [],
+    ...(window.Extras?.serieDelTitulo(d.titulo) ? (({ serie, numero }) => ({ serie, numeroSerie: numero }))(Extras.serieDelTitulo(d.titulo)) : {}),
   };
 }
 const libroPorId = id => E.libros.find(l => l.id === id);
@@ -734,6 +735,13 @@ function crearCopia() {
       notas: l.notas, fechaInicio: l.fechaInicio || undefined,
       fechaFin: l.fechaFin || undefined, fechaAlta: l.fechaAlta, etiquetas: l.etiquetas || [],
       notasPagina: (l.notasPagina || []).length ? l.notasPagina : undefined,
+      sugerencias: (l.sugerencias || []).length ? l.sugerencias : undefined,
+      personajes: (l.personajes || []).length ? l.personajes : undefined,
+      capitulos: (l.capitulos || []).length ? l.capitulos : undefined,
+      lecturas: (l.lecturas || []).length ? l.lecturas : undefined,
+      sesiones: (l.sesiones || []).length ? l.sesiones : undefined,
+      diario: (l.diario || []).length ? l.diario : undefined,
+      serie: l.serie || undefined, numeroSerie: l.numeroSerie || undefined,
       subrayados: citasDe(l.id).map(c => ({
         imagen: base64De(c.imagen), pagina: c.pagina || 0, comentario: c.comentario, fecha: c.fecha,
         texto: c.texto, categoria: c.categoria,
@@ -769,6 +777,9 @@ async function restaurarCopia(json) {
       ...(e.avanceEn === 'porcentaje' ? { avanceEn: 'porcentaje' } : {}), porcentajeActual: e.porcentajeActual || 0, fechaInicio: e.fechaInicio || null, fechaFin: e.fechaFin || null,
       fechaAlta: e.fechaAlta || ahora(), etiquetas: e.etiquetas || [],
       notasPagina: Array.isArray(e.notasPagina) ? e.notasPagina : [],
+      sugerencias: Array.isArray(e.sugerencias) ? e.sugerencias : [],
+      ...Object.fromEntries(['personajes', 'capitulos', 'lecturas', 'diario', 'sesiones'].filter(k => Array.isArray(e[k])).map(k => [k, e[k]])),
+      ...(e.serie ? { serie: e.serie, numeroSerie: e.numeroSerie || 0 } : {}),
     });
     if (e.id && !libroPorId(e.id)) l.id = e.id;
     if (e.id) equivalencias[e.id] = l.id;
@@ -841,6 +852,7 @@ function htmlLegible() {
       <p class="meta">${esc([l.editorial, l.fechaPublicacion, l.isbn && 'ISBN ' + l.isbn].filter(Boolean).join(' · '))}</p>
       ${(l.etiquetas || []).length ? `<p class="tags">${l.etiquetas.map(e => '#' + esc(e)).join(' ')}</p>` : ''}</div></div>
       ${l.notas ? `<h3>Mis notas</h3><p class="notas">${esc(l.notas).replace(/\n/g, '<br>')}</p>` : ''}
+      ${(l.sugerencias || []).length ? `<h3>Me sugiere</h3>${l.sugerencias.map(sg => `<p class="notas">${tipoSugerencia(sg.tipo).e} <b>${esc(sg.titulo)}</b>${sg.autor ? ' · ' + esc(sg.autor) : ''}${sg.pagina ? ' (p. ' + sg.pagina + ')' : ''}${sg.nota ? '<br>' + esc(sg.nota) : ''}</p>`).join('')}` : ''}
       ${(l.notasPagina || []).length ? `<h3>Notas por página</h3>${[...l.notasPagina].sort((a, b) => a.pagina - b.pagina).map(n => `<p class="notas"><b>${n.pagina ? 'p. ' + n.pagina : 's/p'}</b> · ${esc(n.texto).replace(/\n/g, '<br>')}</p>`).join('')}` : ''}
       ${citas ? `<h3>Citas y subrayados</h3>${citas}` : ''}</article>`;
   }).join('\n');
@@ -1050,6 +1062,7 @@ function pasaFiltros(l) {
 
 // ----- Columna de libros -----
 function pintarColumna() {
+  pintarBiblioteca();
   if (E.vista === 'citas') return pintarCitas();
   if (E.vista === 'palabras' && window.Palabras) return Palabras.pintarColumna();
   const c = $('#columna');
@@ -1073,7 +1086,7 @@ function pintarColumna() {
 
   const texto = E.filtro.texto;
   const enFoco = document.activeElement?.id === 'buscar-libros';
-  c.innerHTML = `${consejoInstalar()}${bandaPendientes()}
+  c.innerHTML = `${consejoInstalar()}${window.Extras ? Extras.bandaSesion() + Extras.citaDelDia() : ''}${bandaPendientes()}
     <div class="caja-busqueda">${icono('buscar')}<input id="buscar-libros" class="campo" type="search" placeholder="Título, autor o etiqueta" value="${esc(texto)}" autocomplete="off"></div>
     <div class="resumen">${resumen}</div>
     <div class="filtros">
@@ -1126,21 +1139,52 @@ function filaLibro(l) {
   if (n) meta.push(`<span title="Citas">${icono('marcador')} ${n}</span>`);
   let extra = '';
   const pctLista = porcentajeLibro(l);
-  if (l.estado === 'Leyendo' && pctLista != null) {
-    extra += `<span class="avance"><span class="avance-barra"><i style="width:${pctLista}%"></i></span><small>${textoPct(pctLista)}</small></span>`;
-  }
+  if (l.estado === 'Leyendo' && pctLista != null) meta.splice(l.pendiente ? 2 : 1, 0, `<span class="anillo-meta">${anillo(pctLista)}${textoPct(pctLista)}</span>`);
   if ((l.etiquetas || []).length) extra += `<span class="fila-etiquetas">${l.etiquetas.map(t => '#' + esc(t)).join(' ')}</span>`;
   if (l.procedencia !== 'Mío' && l.fechaDevolucion && !['Leído', 'Abandonado'].includes(l.estado)) {
     const tarde = new Date(l.fechaDevolucion) < new Date(new Date().toDateString());
     extra += `<span class="devolver ${tarde ? 'tarde' : ''}">${tarde ? 'Tenías que devolverlo el ' : 'Devolver antes del '}${diaMes(l.fechaDevolucion)}</span>`;
   }
+  const vista = vistaPrevia(l);
   return `<button type="button" class="fila" role="listitem" data-accion="abrir" data-id="${l.id}" aria-current="${E.sel === l.id}">
-    ${portadaHTML(l)}
     <span class="fila-texto">
       <span class="fila-titulo">${esc(tituloVisible(l))}</span>
       ${l.autores ? `<span class="fila-autor">${esc(l.autores)}</span>` : ''}
+      ${vista ? `<span class="fila-vista">${esc(vista)}</span>` : ''}
       <span class="fila-meta">${meta.join('')}</span>${extra}
-    </span></button>`;
+    </span>
+    ${portadaHTML(l)}</button>`;
+}
+/** Como en Ulysses, unas líneas de lo que hay dentro: tus notas, tu última cita o la sinopsis. */
+function vistaPrevia(l) {
+  if (l.notas?.trim()) return l.notas.trim().replace(/\s+/g, ' ').slice(0, 180);
+  const c = E.citas.filter(x => x.libroId === l.id && x.texto).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))[0];
+  if (c) return '“' + c.texto.replace(/\s+/g, ' ').slice(0, 170) + '”';
+  return (l.descripcion || '').replace(/\s+/g, ' ').slice(0, 180);
+}
+/** Anillo de progreso pequeño, como los objetivos de Ulysses. */
+function anillo(pct, tam = 14) {
+  const r = 5.5, cir = 2 * Math.PI * r;
+  return `<svg class="anillo" width="${tam}" height="${tam}" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="${r}" fill="none" stroke="var(--linea)" stroke-width="2.2"/><circle cx="7" cy="7" r="${r}" fill="none" stroke="var(--amarillo)" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="${(cir * Math.min(100, pct) / 100).toFixed(2)} ${cir.toFixed(2)}" transform="rotate(-90 7 7)"/></svg>`;
+}
+
+/** Barra lateral de la biblioteca (pantallas anchas), como los grupos de Ulysses. */
+function pintarBiblioteca() {
+  const nav = $('#biblioteca');
+  if (!nav) return;
+  const n = id => E.libros.filter(l => l.estado === id).length;
+  const item = (activo, accion, attrs, icon, nombre, cuenta) => `<button type="button" class="grupo ${activo ? 'activo' : ''}" data-accion="${accion}" ${attrs}>${icon}<span>${esc(nombre)}</span><small>${cuenta || ''}</small></button>`;
+  const enLibros = E.vista === 'libros';
+  const etiquetas = todasLasEtiquetas();
+  nav.innerHTML = `<p class="titulo-grupos">Biblioteca</p>
+    ${item(enLibros && !E.filtro.estado && !E.filtro.prestados && !E.filtro.etiqueta, 'grupo-todos', '', icono('libro'), 'Todos los libros', E.libros.length)}
+    ${ESTADOS.map(e => item(enLibros && E.filtro.estado === e.id, 'grupo-estado', `data-estado="${esc(e.id)}"`, `<span class="icono-grupo">${simboloEstado(e)}</span>`, e.id, n(e.id))).join('')}
+    ${item(enLibros && E.filtro.prestados, 'grupo-prestados', '', icono('biblioteca'), 'Biblioteca y prestados', E.libros.filter(l => l.procedencia !== 'Mío').length)}
+    <p class="titulo-grupos">Apuntes</p>
+    ${item(E.vista === 'citas' && E.filtroCitas?.modo !== 'sugerencias', 'grupo-vista', 'data-vista="citas"', icono('cita'), 'Citas', E.citas.length)}
+    ${item(E.vista === 'citas' && E.filtroCitas?.modo === 'sugerencias', 'grupo-vista', 'data-vista="sugerencias"', '<span class="icono-grupo">✳︎</span>', 'Me sugiere', E.libros.reduce((s, l) => s + (l.sugerencias?.length || 0), 0))}
+    ${item(E.vista === 'palabras', 'grupo-vista', 'data-vista="palabras"', icono('texto'), 'Palabras', E.palabras.length)}
+    ${etiquetas.length ? `<p class="titulo-grupos">Etiquetas</p>${etiquetas.slice(0, 30).map(t => item(enLibros && E.filtro.etiqueta.toLowerCase() === t.nombre.toLowerCase(), 'grupo-etiqueta', `data-etiqueta="${esc(t.nombre)}"`, '<span class="icono-grupo">#</span>', t.nombre, t.n)).join('')}` : ''}`;
 }
 
 // ----- Ficha del libro -----
@@ -1183,13 +1227,15 @@ function pintarFicha() {
 
     <section class="seccion">
       <h2>Estado</h2>
-      <div class="estados">${ESTADOS.map(e => `<button type="button" class="estado" data-accion="estado" data-estado="${esc(e.id)}" aria-pressed="${l.estado === e.id}">
+      <div class="estados">${ESTADOS.map(e => `<button type="button" class="estado" data-accion="estado" data-estado="${esc(e.id)}" aria-pressed="${l.estado === e.id}" title="${esc(e.nota)}">
         <span class="simbolo">${simboloEstado(e)}</span><span><b>${esc(e.id)}</b><small>${esc(e.nota)}</small></span></button>`).join('')}</div>
       ${l.estado === 'Leyendo' || l.estado === 'Leído' || l.fechaInicio ? `<div class="dos">
         <label class="etiqueta-campo">Empezado<input class="campo" type="date" data-campo="fechaInicio" data-tipo="fecha" value="${aFechaInput(l.fechaInicio)}"></label>
         ${l.estado === 'Leído' || l.fechaFin ? `<label class="etiqueta-campo">Terminado<input class="campo" type="date" data-campo="fechaFin" data-tipo="fecha" value="${aFechaInput(l.fechaFin)}"></label>` : ''}
       </div>` : ''}
     </section>
+
+    ${window.Extras ? Extras.relecturasHTML(l) : ''}
 
     <section class="seccion">
       <h2>Etiquetas</h2>
@@ -1219,6 +1265,8 @@ function pintarFicha() {
       </div>
       ${l.paginas ? `<input type="range" min="0" max="${l.paginas}" step="1" value="${Math.min(l.paginaActual || 0, l.paginas)}" data-campo="paginaActual" data-tipo="numero" aria-label="Página actual">` : `<p class="ayuda">Pon el número de páginas en «Datos del libro» para ver el porcentaje, o elige «Porcentaje» si solo lo sabes así.</p>`}`}
       ${l.fechaProgreso ? `<p class="ayuda" id="actualizado">Actualizado ${hace(l.fechaProgreso)}</p>` : ''}
+      ${window.Extras ? Extras.ritmoHTML(l) : ''}
+      ${l.estado === 'Leyendo' && window.Extras ? `<button type="button" class="boton plano" data-accion="avance-siri" style="align-self:flex-start;padding-left:0">«Oye Siri, voy por…»</button>` : ''}
     </section>` : ''}
 
     <section class="seccion">
@@ -1226,8 +1274,8 @@ function pintarFicha() {
       <div class="segmentos">${PROCEDENCIAS.map(p => `<button type="button" data-accion="procedencia" data-valor="${p.id}" aria-pressed="${l.procedencia === p.id}">${icono(p.icono)} ${p.id}</button>`).join('')}</div>
       ${l.procedencia !== 'Mío' ? `<div class="dos">
         <label class="etiqueta-campo">${l.procedencia === 'Biblioteca' ? 'Biblioteca' : 'Quién te lo ha prestado'}<input class="campo" data-campo="lugar" value="${esc(l.lugar)}" placeholder="${l.procedencia === 'Biblioteca' ? 'Biblioteca municipal…' : 'Nombre'}"></label>
-        <label class="etiqueta-campo">Devolver antes de<input class="campo" type="date" data-campo="fechaDevolucion" data-tipo="fecha" value="${aFechaInput(l.fechaDevolucion)}"></label>
-      </div>` : ''}
+        <label class="etiqueta-campo">Devolver antes de<input class="campo" type="date" data-campo="fechaDevolucion" data-tipo="fecha" data-repintar="1" value="${aFechaInput(l.fechaDevolucion)}"></label>
+      </div>${window.Extras ? Extras.botonCalendario(l) : ''}` : ''}
     </section>
 
     <section class="seccion">
@@ -1237,16 +1285,21 @@ function pintarFicha() {
 
     ${seccionNotasPagina(l)}
 
+    ${seccionSugerencias(l)}
+
+    ${window.Extras ? Extras.seccionesExtra(l) : ''}
+
     <section class="seccion">
       <h2>Citas y subrayados <span class="espacio"></span><span style="text-transform:none;letter-spacing:0;font-weight:400">${citas.length || ''}</span></h2>
       ${citas.length ? `<div class="miniaturas">${citas.map(miniaturaCita).join('')}</div>` : ''}
       <div class="fila-campo" style="flex-wrap:wrap">
         <button type="button" class="boton principal" data-accion="nueva-cita">${icono('cita')} Añadir cita</button>
-        <label class="boton">${icono('camara')} Con foto de la página<input type="file" accept="image/*" data-archivo="cita" multiple hidden></label>
+        <label class="boton${window.Extras?.iaActiva() ? ' principal' : ''}">${icono('camara')} ${window.Extras?.iaActiva() ? 'Foto de la página' : 'Con foto de la página'}<input type="file" accept="image/*" data-archivo="cita" multiple hidden></label>
       </div>
-      <p class="ayuda">${esIPhone()
+      <p class="ayuda">${window.Extras?.iaActiva() ? 'Haz una foto de la página (o elige varias): la IA saca sola lo que tengas subrayado o resaltado.' : esIPhone()
         ? 'Lo mejor: pulsa «Añadir cita», toca el cuadro de texto y elige «Escanear texto». El iPhone lee la página con la cámara y solo tienes que seleccionar las líneas subrayadas.'
-        : 'Escríbela o pégala. También puedes añadir una foto de la página y pasar el ratón por las líneas para sacar el texto.'}</p>
+        : 'Escríbela o pégala. También puedes añadir una foto de la página y pasar el ratón por las líneas para sacar el texto.'}
+        ${window.Extras && !Extras.iaActiva() ? ' <button type="button" class="boton plano" data-accion="config-ia" style="padding:0;min-height:0">¿Quieres que las fotos se lean solas?</button>' : ''}</p>
     </section>
 
     ${window.Palabras ? Palabras.seccionFicha(l) : ''}
@@ -1262,9 +1315,13 @@ function pintarFicha() {
         <label class="etiqueta-campo">Publicación<input class="campo" data-campo="fechaPublicacion" value="${esc(l.fechaPublicacion)}"></label>
         <label class="etiqueta-campo">Páginas<input class="campo" type="number" min="0" inputmode="numeric" data-campo="paginas" data-tipo="numero" data-repintar="1" value="${l.paginas || ''}"></label>
         <label class="etiqueta-campo">ISBN<input class="campo" data-campo="isbn" inputmode="numeric" value="${esc(l.isbn)}"></label>
+        <label class="etiqueta-campo">Saga o serie<input class="campo" data-campo="serie" data-repintar="1" value="${esc(l.serie || '')}" placeholder="Si es parte de una"></label>
+        <label class="etiqueta-campo">Número en la saga<input class="campo" type="number" min="0" inputmode="numeric" data-campo="numeroSerie" data-tipo="numero" data-repintar="1" value="${l.numeroSerie || ''}"></label>
       </div>
       ${l.descripcion ? '' : `<button type="button" class="boton plano" data-accion="anadir-sinopsis" style="align-self:flex-start">${icono('mas')} Añadir sinopsis</button>`}
     </section>
+
+    ${window.Extras ? Extras.sagaHTML(l) + Extras.seccionMas(l) : ''}
 
     <section class="seccion">
       <div class="confirmar" id="zona-borrar">
@@ -1289,7 +1346,26 @@ function pintarCitas() {
   const c = $('#columna');
   const f = E.filtroCitas;
   const enFoco = document.activeElement?.id === 'buscar-citas';
-  c.innerHTML = `
+  const nSug = E.libros.reduce((n, l) => n + (l.sugerencias?.length || 0), 0);
+  const modoSug = f.modo === 'sugerencias';
+  const cambio = `<div class="segmentos" style="margin-bottom:10px;display:grid;grid-template-columns:1fr 1fr">
+      <button type="button" data-accion="modo-citas" data-modo="citas" aria-pressed="${!modoSug}">Citas</button>
+      <button type="button" data-accion="modo-citas" data-modo="sugerencias" aria-pressed="${modoSug}">Me sugiere${nSug ? ` (${nSug})` : ''}</button>
+    </div>`;
+  if (modoSug) {
+    f.tipo ||= 'todos';
+    c.innerHTML = `${cambio}
+      <div class="caja-busqueda">${icono('buscar')}<input id="buscar-citas" class="campo" type="search" placeholder="Buscar lecturas, canciones, películas…" value="${esc(f.texto)}" autocomplete="off"></div>
+      <div class="chips-categoria">
+        <button type="button" data-accion="filtro-tipo-sug" data-tipo="todos" aria-pressed="${f.tipo === 'todos'}">Todo</button>
+        ${TIPOS_SUGERENCIA.map(t => `<button type="button" data-accion="filtro-tipo-sug" data-tipo="${t.k}" aria-pressed="${f.tipo === t.k}">${t.e} ${t.n}</button>`).join('')}
+      </div>
+      <div class="lista" id="lista-citas"></div>`;
+    pintarListaCitas();
+    if (enFoco) { const i = $('#buscar-citas'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+    return;
+  }
+  c.innerHTML = `${cambio}
     <div class="caja-busqueda">${icono('buscar')}<input id="buscar-citas" class="campo" type="search" placeholder="Buscar en tus citas" value="${esc(f.texto)}" autocomplete="off"></div>
     <div class="chips-categoria">
       <button type="button" data-accion="filtro-cat" data-cat="-1" aria-pressed="${f.cat === -1}">Todas</button>
@@ -1310,6 +1386,17 @@ function pintarListaCitas() {
   if (!cont) return;
   const f = E.filtroCitas;
   const t = f.texto.toLowerCase();
+  if (f.modo === 'sugerencias') {
+    const todas = E.libros.flatMap(l => (l.sugerencias || []).map(sg => ({ sg, l })));
+    const lista = todas
+      .filter(({ sg }) => f.tipo === 'todos' || !f.tipo || sg.tipo === f.tipo)
+      .filter(({ sg, l }) => !t || [sg.titulo, sg.autor, sg.nota, l.titulo, l.autores].some(v => String(v || '').toLowerCase().includes(t)))
+      .sort((a, b) => String(b.sg.fecha).localeCompare(String(a.sg.fecha)));
+    cont.innerHTML = lista.length
+      ? `<div class="lista-sugerencias suelta">${lista.map(({ sg, l }) => filaSugerencia(sg, l, true)).join('')}</div>`
+      : `<div class="vacio"><span style="font-size:40px">🎨</span><h2>${todas.length ? 'Nada coincide' : 'Aún no has apuntado nada'}</h2><p>${todas.length ? 'Prueba con otro tipo o palabra.' : 'En la ficha de un libro, «Me sugiere» guarda las lecturas, canciones, películas u obras de arte que te trae a la cabeza.'}</p></div>`;
+    return;
+  }
   const lista = E.citas
     .filter(x => (f.cat === -1 || x.categoria === f.cat))
     .filter(x => {
@@ -1336,6 +1423,9 @@ function tarjetaCita(c) {
 
 function pintarTodo() {
   $$('.pestanas button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.vista === E.vista)));
+  ['libros', 'citas', 'palabras'].forEach(v => document.body.classList.toggle('vista-' + v, E.vista === v));
+  const barra = $('.barra');
+  if (barra) document.documentElement.style.setProperty('--alto-barra', barra.offsetHeight + 'px');
   pintarColumna();
   pintarFicha();
 }
@@ -1708,15 +1798,26 @@ async function elegirResultado(i) {
   if (!d0) return;
   const isbnEscaneado = $('#resultados')?.dataset.isbn;
   const ya = libroExiste(d0);
+  if (ya && $('#resultados')?.dataset.destino) { avisar(`Ya lo tenías: «${ya.titulo}»`); return; }
   if (ya) {
     if (isbnEscaneado && !ya.isbn) { ya.isbn = isbnEscaneado; await guardarLibro(ya, true); }
     avisar('Ya lo tenías'); E.sel = ya.id; cerrarVentana(); return;
   }
   $('#resultados').innerHTML = `<p class="ayuda"><span class="cargando"></span> Preparando la ficha…</p>`;
+  const cont = $('#resultados');
+  const destino = cont?.dataset.destino || 'Cajón de sastre';
+  const notaInicial = cont?.dataset.nota || '';
   const d = await Buscador.completar(d0);
   if (isbnEscaneado) d.isbn = isbnEscaneado; // tu edición es la del código que has escaneado
-  const l = nuevoLibro(d, 'Cajón de sastre');
+  const l = nuevoLibro(d, destino);
+  if (notaInicial) l.notas = notaInicial;
   await anadirLibro(l);
+  if (destino !== 'Cajón de sastre') {
+    // venía de «Me sugiere»: se queda donde estabas
+    $('#resultados').innerHTML = `<p class="ayuda">Apuntado en «${esc(destino)}» 🐘: ${esc(l.titulo)}</p>`;
+    pintarColumna();
+    return;
+  }
   E.sel = l.id;
   E.vista = 'libros';
   cerrarVentana();
@@ -2114,6 +2215,7 @@ function ventanaCita(id, empezarMarcando = false, enfocar = false) {
     pie: `<div class="confirmar" id="zona-borrar-cita"><button type="button" class="boton peligro" data-accion="pedir-borrar-cita" data-id="${c.id}">${icono('papelera')} Borrar</button></div>
       <span class="espacio"></span>
       <button type="button" class="boton" data-accion="copiar-cita" data-id="${c.id}">${icono('copiar')} Copiar</button>
+      <button type="button" class="boton" data-accion="cita-imagen" data-id="${c.id}">${icono('foto')} Imagen</button>
       <button type="button" class="boton principal" data-accion="cerrar-ventana">Hecho</button>`,
   });
   const guardar = () => {
@@ -2357,7 +2459,93 @@ document.addEventListener('click', e => {
   if (b && e.detail === 0) pasoPagina(b); // con teclado
 }, true);
 
-// ----- Notas por página -----
+// ----- Me sugiere: lecturas, canciones, películas, obras de arte… que te trae el libro -----
+const TIPOS_SUGERENCIA = [
+  { k: 'libro', n: 'Lectura', e: '📚', autor: 'Autor/a', busca: q => null },
+  { k: 'cancion', n: 'Canción', e: '🎵', autor: 'Artista o grupo', busca: q => 'https://open.spotify.com/search/' + encodeURIComponent(q), donde: 'Spotify' },
+  { k: 'pelicula', n: 'Película o serie', e: '🎬', autor: 'Director/a', busca: q => 'https://www.filmaffinity.com/es/search.php?stext=' + encodeURIComponent(q), donde: 'FilmAffinity' },
+  { k: 'arte', n: 'Obra de arte', e: '🎨', autor: 'Artista', busca: q => 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(q), donde: 'Google Imágenes' },
+  { k: 'otro', n: 'Otra cosa', e: '✳️', autor: 'Autor/a', busca: q => 'https://www.google.com/search?q=' + encodeURIComponent(q), donde: 'Google' },
+];
+const tipoSugerencia = k => TIPOS_SUGERENCIA.find(t => t.k === k) || TIPOS_SUGERENCIA[4];
+
+function filaSugerencia(sg, l, conLibro) {
+  const t = tipoSugerencia(sg.tipo);
+  const pie = [conLibro ? l?.titulo : '', sg.pagina ? 'p. ' + sg.pagina : ''].filter(Boolean).join(' · ');
+  return `<button type="button" class="sugerencia" data-accion="abrir-sugerencia" data-libro="${l?.id || ''}" data-id="${sg.id}">
+    <span class="emoji" aria-label="${esc(t.n)}">${t.e}</span>
+    <span style="min-width:0;flex:1"><b>${esc(sg.titulo)}</b>${sg.autor ? `<small>${esc(sg.autor)}</small>` : ''}
+      ${sg.nota ? `<span class="nota-sug">${esc(sg.nota)}</span>` : ''}${pie ? `<small class="pie">${esc(pie)}</small>` : ''}</span></button>`;
+}
+function seccionSugerencias(l) {
+  const lista = [...(l.sugerencias || [])].sort((a, b) => (a.pagina || 1e9) - (b.pagina || 1e9) || String(a.fecha).localeCompare(String(b.fecha)));
+  return `<section class="seccion">
+      <h2>Me sugiere <span class="espacio"></span><span style="text-transform:none;letter-spacing:0;font-weight:400">${lista.length || ''}</span></h2>
+      <p class="ayuda" style="margin-top:0">Lecturas, canciones, películas, obras de arte… que te vienen a la cabeza con este libro.</p>
+      ${lista.length ? `<div class="lista-sugerencias">${lista.map(sg => filaSugerencia(sg, l, false)).join('')}</div>` : ''}
+      <button type="button" class="boton" data-accion="nueva-sugerencia" data-libro="${l.id}" style="align-self:flex-start">${icono('mas')} Añadir</button>
+    </section>`;
+}
+
+let sugerenciaEditada = null;
+function ventanaSugerencia(libroId, id) {
+  const l = libroPorId(libroId);
+  if (!l) return;
+  const existente = (l.sugerencias || []).find(x => x.id === id);
+  const sg = existente ? { ...existente } : { id: uid(), tipo: 'libro', titulo: '', autor: '', nota: '', pagina: l.avanceEn === 'porcentaje' ? 0 : (l.paginaActual || 0), fecha: ahora() };
+  sugerenciaEditada = { libroId, sg, nueva: !existente };
+  abrirVentana({
+    titulo: existente ? 'Me sugiere' : 'Algo que te sugiere',
+    alCerrar: () => { sugerenciaEditada = null; },
+    cuerpo: `<p class="ayuda" style="margin:0">En «${esc(l.titulo || 'Sin título')}»</p>
+      <div class="chips-categoria" id="tipos-sug">${TIPOS_SUGERENCIA.map(t => `<button type="button" data-accion="tipo-sugerencia" data-tipo="${t.k}" aria-pressed="${t.k === sg.tipo}">${t.e} ${t.n}</button>`).join('')}</div>
+      <label class="etiqueta-campo">Título<input class="campo" id="sug-titulo" value="${esc(sg.titulo)}" placeholder="Cuál es" autocomplete="off"></label>
+      <label class="etiqueta-campo"><span id="sug-autor-etq">${esc(tipoSugerencia(sg.tipo).autor)}</span> <input class="campo" id="sug-autor" value="${esc(sg.autor)}" placeholder="Opcional" autocomplete="off"></label>
+      <label class="etiqueta-campo"><span>Por qué <span class="nota-pequena">(opcional)</span></span><textarea class="campo" id="sug-nota" rows="3" placeholder="Qué te lo ha recordado, en qué escena…">${esc(sg.nota)}</textarea></label>
+      <div class="etiqueta-campo" style="flex-direction:row;align-items:center;gap:10px">Página <span class="nota-pequena">(opcional)</span>${campoPagina({ id: 'sug-pagina', valor: sg.pagina, attrs: l.paginas ? `max="${l.paginas}"` : '' })}</div>
+      <div id="sug-acciones" class="fila-campo" style="flex-wrap:wrap"></div>
+      <div id="resultados" data-destino="Quiero leerlo" data-nota="${esc('Me lo sugirió «' + (l.titulo || '') + '»')}"></div>`,
+    pie: `${existente ? `<button type="button" class="boton plano peligro" data-accion="borrar-sugerencia">${icono('papelera')} Borrar</button>` : ''}<span class="espacio"></span>
+      <button type="button" class="boton principal" data-accion="guardar-sugerencia">Guardar</button>`,
+  });
+  pintarAccionesSugerencia();
+  ['#sug-titulo', '#sug-autor'].forEach(x => $(x).addEventListener('input', pintarAccionesSugerencia));
+  if (!existente) setTimeout(() => $('#sug-titulo')?.focus(), 80);
+}
+function leerFormSugerencia() {
+  const e = sugerenciaEditada;
+  if (!e) return null;
+  Object.assign(e.sg, {
+    titulo: $('#sug-titulo').value.trim(), autor: $('#sug-autor').value.trim(), nota: $('#sug-nota').value.trim(),
+    pagina: Math.max(0, parseInt($('#sug-pagina').value, 10) || 0),
+  });
+  return e;
+}
+function pintarAccionesSugerencia() {
+  const c = $('#sug-acciones');
+  const e = sugerenciaEditada;
+  if (!c || !e) return;
+  const t = tipoSugerencia(e.sg.tipo);
+  const q = [$('#sug-titulo').value.trim(), $('#sug-autor').value.trim()].filter(Boolean).join(' ');
+  if (!q) { c.innerHTML = ''; return; }
+  c.innerHTML = e.sg.tipo === 'libro'
+    ? `<button type="button" class="boton" data-accion="sugerencia-a-libros">${icono('buscar')} Buscarlo y apuntarlo en Quiero leerlo 🐘</button>`
+    : `<a class="enlace-externo" href="${esc(t.busca(q))}" target="_blank" rel="noopener">Buscar en ${t.donde} ↗</a>`;
+}
+async function guardarSugerencia() {
+  const e = leerFormSugerencia();
+  if (!e) return;
+  if (!e.sg.titulo) { $('#sug-titulo').focus(); avisar('Escribe el título'); return; }
+  const l = libroPorId(e.libroId);
+  l.sugerencias ||= [];
+  const i = l.sugerencias.findIndex(x => x.id === e.sg.id);
+  if (i >= 0) l.sugerencias[i] = e.sg; else l.sugerencias.push(e.sg);
+  await guardarLibro(l, true);
+  cerrarVentana();
+  pintarTodo();
+  avisar(e.nueva ? 'Apuntado' : 'Guardado');
+}
+
 function seccionNotasPagina(l) {
   const notas = [...(l.notasPagina || [])].sort((a, b) => (a.pagina - b.pagina) || String(a.fecha).localeCompare(String(b.fecha)));
   const ultima = (l.notasPagina || []).reduce((m, n) => (!m || String(n.fecha) > String(m.fecha) ? n : m), null);
@@ -2432,6 +2620,24 @@ function ventanaCopia() {
         <p class="ayuda" id="resultado-importar"></p>
       </div>
       <div class="bloque-copia">
+        <h3 class="seccion" style="margin:0;font-size:15px">Letra para leer</h3>
+        <p class="ayuda">Para títulos, citas y notas.</p>
+        <div class="segmentos" style="max-width:360px">
+          <button type="button" data-accion="letra" data-valor="sans" aria-pressed="${ajuste.leer('letra', 'sans') !== 'serif'}">Sin serifa, como Ulysses</button>
+          <button type="button" data-accion="letra" data-valor="serif" aria-pressed="${ajuste.leer('letra', 'sans') === 'serif'}" style="font-family:Literata,Georgia,serif">Con serifa</button>
+        </div>
+      </div>
+      <div class="bloque-copia">
+        <h3 class="seccion" style="margin:0;font-size:15px">Leer fotos con IA</h3>
+        <p class="ayuda">${window.Extras?.iaActiva() ? 'Activada: las fotos de páginas se leen solas con Gemini.' : 'Con una clave gratuita de Google, la IA lee sola lo subrayado en las fotos de páginas.'}</p>
+        <div class="botones"><button type="button" class="boton" data-accion="config-ia">${window.Extras?.iaActiva() ? 'Cambiar o quitar la clave' : 'Activar'}</button></div>
+      </div>
+      <div class="bloque-copia">
+        <h3 class="seccion" style="margin:0;font-size:15px">¿Algo no funciona?</h3>
+        <p class="ayuda">Prueba desde este dispositivo los servicios que usa la app (búsqueda de libros, diccionarios, tuits, sincronización…) y te dice cuáles responden.</p>
+        <div class="botones"><button type="button" class="boton" data-accion="comprobar-servicios">${icono('sync')} Comprobar servicios</button></div>
+      </div>
+      <div class="bloque-copia">
         <h3 class="seccion" style="margin:0;font-size:15px">Búsqueda de libros</h3>
         <label class="etiqueta-campo">Clave de Google Books (opcional)
           <input class="campo" id="clave-google" value="${esc(ajuste.leer('claveGoogle'))}" placeholder="Solo si muchos libros no aparecen" autocomplete="off" autocapitalize="off" spellcheck="false" style="font-family:ui-monospace,monospace;font-size:13px"></label>
@@ -2440,6 +2646,66 @@ function ventanaCopia() {
     pie: `<button type="button" class="boton principal" data-accion="cerrar-ventana">Hecho</button>`,
   });
   $('#clave-google').addEventListener('input', e => ajuste.guardar('claveGoogle', e.target.value.trim()));
+}
+
+// ----- Comprobar servicios -----
+const conTiempo = (promesa, ms) => Promise.race([promesa, new Promise((_, no) => setTimeout(() => no(new Error('no responde (más de ' + Math.round(ms / 1000) + ' s)')), ms))]);
+function cargaImagen(url, ms = 10000) {
+  return conTiempo(new Promise((si, no) => { const i = new Image(); i.onload = () => si(i); i.onerror = () => no(new Error('no carga')); i.src = url; }), ms);
+}
+const PRUEBAS = [
+  { grupo: 'Libros', nombre: 'Google Books', f: async () => { const r = await Buscador.google('Pérez-Reverte tabla de Flandes', 3); if (r.error) throw new Error(r.error); if (!r.vols.length) throw new Error('responde, pero sin resultados'); return r.vols[0].title; } },
+  { grupo: 'Libros', nombre: 'Apple Books', f: async () => { const r = await jsonp('https://itunes.apple.com/search?media=ebook&country=ES&limit=1&term=' + encodeURIComponent('tabla de Flandes')); if (r.error) throw new Error(r.error); const x = r.datos?.results?.[0]; if (!x) throw new Error('responde, pero sin resultados'); return x.trackName; } },
+  { grupo: 'Libros', nombre: 'Open Library', f: async () => { const r = await Buscador.fuenteOL(['9780141439518']); if (!r.d) throw new Error(r.estado); return r.d.titulo; } },
+  { grupo: 'Libros', nombre: 'Portadas', f: async () => { await cargaImagen('https://covers.openlibrary.org/b/isbn/9780141439518-S.jpg'); return 'cargan'; } },
+  { grupo: 'Libros', nombre: 'Leer tuits (X)', f: async () => { const t = await leerTuit('https://twitter.com/Interior/status/507185938620219395'); if (!t) throw new Error('X no deja leer el tuit desde aquí'); return '«' + t.texto.slice(0, 40) + '…»'; } },
+  { grupo: 'Palabras', nombre: 'Inglés (Wiktionary + traducción)', f: async () => { const r = await Palabras.buscar('bookshelf', 'en'); if (r.sinRed) throw new Error('sin conexión'); const ok = [r.definiciones.length ? 'definiciones' : '', r.traducciones.length ? 'traducción: ' + r.traducciones[0] : ''].filter(Boolean); if (!ok.length) throw new Error('no devuelve nada'); if (!r.traducciones.length) throw new Error('definiciones sí, traducción (MyMemory) no'); return ok.join(', '); } },
+  { grupo: 'Palabras', nombre: 'Alemán: género', f: async () => { const r = await Palabras.buscar('Haus', 'de'); if (r.genero !== 'n') throw new Error('no encuentra el género (debería salir «das Haus»)'); return 'das Haus, plural ' + (r.plural || '?'); } },
+  { grupo: 'Palabras', nombre: 'Alemán: conjugaciones', f: async () => { const r = await Palabras.buscar('gehen', 'de'); if (!r.verbo) throw new Error('no encuentra la tabla del verbo'); return ['gehen', r.verbo.prat, r.verbo.part].filter(Boolean).join(' · '); } },
+  { grupo: 'Palabras', nombre: 'Español: RAE', f: async () => { const r = await Palabras.buscar('casa', 'es'); if (r.fuente !== 'RAE') throw new Error(r.fuente === 'Wiktionary' ? 'la RAE no responde; se usa Wiktionary' : 'no responde'); return (r.definiciones[0]?.texto || '').slice(0, 50) + '…'; } },
+  { grupo: 'Palabras', nombre: 'Español: Wiktionary', f: async () => { const r = await pedirJSON('https://es.wiktionary.org/w/api.php?action=parse&prop=wikitext&format=json&formatversion=2&origin=*&page=casa'); if (r.error) throw new Error(r.error); if (!r.datos?.parse?.wikitext) throw new Error('responde, pero vacío'); return 'responde'; } },
+  { grupo: 'Fotos', nombre: 'Leer fotos con IA (Gemini)', f: async () => Extras.comprobarIA() },
+  { grupo: 'Fotos', nombre: 'Lector de códigos', f: async () => { if (!window.ZXing && !window.Html5Qrcode) throw new Error('la librería no se ha cargado'); return window.ZXing ? 'ZXing listo' : 'solo el lector alternativo'; } },
+  { grupo: 'Fotos', nombre: 'Lector de texto', f: async () => { if (!window.Tesseract) throw new Error('la librería no se ha cargado'); return 'cargado (los idiomas se descargan la primera vez que lo usas)'; } },
+  { grupo: 'Datos', nombre: 'Sincronización', f: async () => { if (!window.Sync?.comprobar) throw new Error('no disponible'); const r = await Sync.comprobar(); if (r.estado === 'mal') throw new Error(r.detalle); if (r.estado === 'sin') return { aviso: r.detalle }; return r.detalle; } },
+  { grupo: 'Datos', nombre: 'Almacenamiento', f: async () => { const persist = await navigator.storage?.persisted?.(); const est = await navigator.storage?.estimate?.(); const mb = est?.usage ? (est.usage / 1048576).toFixed(1) + ' MB usados' : ''; if (persist === false) return { aviso: 'el sistema podría borrar los datos si falta espacio. ' + mb }; return ['protegido', mb].filter(Boolean).join(', '); } },
+];
+let informeServicios = [];
+async function ventanaServicios() {
+  informeServicios = PRUEBAS.map(p => ({ ...p, estado: 'probando', detalle: '' }));
+  abrirVentana({
+    titulo: 'Comprobar servicios',
+    cuerpo: `<p class="ayuda">${sinConexion() ? '<b class="mal">Ahora no hay conexión</b>: casi todo saldrá mal.' : 'Tarda unos segundos.'}</p><div id="lista-servicios" class="lista-servicios"></div>`,
+    pie: `<button type="button" class="boton" data-accion="copiar-informe">${icono('copiar')} Copiar informe</button><span class="espacio"></span><button type="button" class="boton principal" data-accion="cerrar-ventana">Hecho</button>`,
+  });
+  pintarServicios();
+  await Promise.all(informeServicios.map(async p => {
+    const t0 = performance.now();
+    try {
+      const r = await conTiempo(p.f(), 20000);
+      if (r && typeof r === 'object' && r.aviso) { p.estado = 'aviso'; p.detalle = r.aviso; } else { p.estado = 'ok'; p.detalle = String(r || ''); }
+    } catch (e) {
+      p.estado = 'mal';
+      p.detalle = e?.message || String(e);
+    }
+    p.ms = Math.round(performance.now() - t0);
+    pintarServicios();
+  }));
+}
+function pintarServicios() {
+  const c = $('#lista-servicios');
+  if (!c) return;
+  const marca = { ok: '<span class="ok">✓</span>', mal: '<span class="mal">✗</span>', aviso: '<span class="igual">!</span>', probando: '<span class="cargando"></span>' };
+  let grupo = '';
+  c.innerHTML = informeServicios.map(p => {
+    const cab = p.grupo !== grupo ? `<h4>${esc((grupo = p.grupo))}</h4>` : '';
+    return `${cab}<div class="servicio"><span class="marca-servicio">${marca[p.estado]}</span><span style="min-width:0"><b>${esc(p.nombre)}</b>${p.detalle ? `<small>${esc(p.detalle)}${p.ms > 3000 ? ` (${(p.ms / 1000).toFixed(1)} s)` : ''}</small>` : ''}</span></div>`;
+  }).join('');
+}
+function textoInforme() {
+  const s = { ok: 'OK', mal: 'FALLA', aviso: 'AVISO', probando: '…' };
+  return 'Mis Libros: comprobar servicios (' + new Date().toLocaleString('es-ES') + ')\n' + navigator.userAgent + '\n\n'
+    + informeServicios.map(p => `${s[p.estado]} · ${p.grupo} · ${p.nombre}: ${p.detalle}`).join('\n');
 }
 
 // =====================================================================
@@ -2457,6 +2723,10 @@ const acciones = {
   vista: b => { E.vista = b.dataset.vista; if (E.vista !== 'libros' && innerWidth < 920) E.sel = null; pintarTodo(); },
   anadir: () => ventanaAnadir(matchMedia('(pointer: coarse)').matches ? 'escanear' : 'buscar'),
   copia: () => ventanaCopia(),
+  'comprobar-servicios': () => ventanaServicios(),
+  'copiar-informe': async () => {
+    try { await navigator.clipboard.writeText(textoInforme()); avisar('Informe copiado: pégamelo en el chat'); } catch { avisar('No he podido copiarlo'); }
+  },
   abrir: b => abrirLibro(b.dataset.id),
   'ir-a-libro': b => { E.sel = b.dataset.id; E.vista = 'libros'; cerrarVentana(); },
   'cerrar-ficha': () => { E.sel = null; pintarTodo(); },
@@ -2502,6 +2772,17 @@ const acciones = {
     avisar('Guardado. Se completará cuando vuelva la cobertura.');
   },
   'cerrar-ventana': () => cerrarVentana(),
+  'grupo-todos': () => { E.vista = 'libros'; E.filtro.estado = null; E.filtro.prestados = false; E.filtro.etiqueta = ''; pintarTodo(); },
+  'grupo-estado': b => { E.vista = 'libros'; E.filtro.estado = b.dataset.estado; E.filtro.prestados = false; E.filtro.etiqueta = ''; pintarTodo(); },
+  'grupo-prestados': () => { E.vista = 'libros'; E.filtro.estado = null; E.filtro.prestados = true; E.filtro.etiqueta = ''; pintarTodo(); },
+  'grupo-etiqueta': b => { E.vista = 'libros'; E.filtro.estado = null; E.filtro.prestados = false; E.filtro.etiqueta = b.dataset.etiqueta; pintarTodo(); },
+  'grupo-vista': b => {
+    const v = b.dataset.vista;
+    E.vista = v === 'sugerencias' ? 'citas' : v;
+    if (E.vista === 'citas') E.filtroCitas.modo = v === 'sugerencias' ? 'sugerencias' : 'citas';
+    pintarTodo();
+  },
+  'letra': b => { ajuste.guardar('letra', b.dataset.valor); aplicarLetra(); $$('[data-accion="letra"]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); },
   'filtro-estado': b => { E.filtro.estado = E.filtro.estado === b.dataset.estado ? null : b.dataset.estado; pintarColumna(); },
   'filtro-prestados': () => { E.filtro.prestados = !E.filtro.prestados; pintarColumna(); },
   'quitar-filtros': () => { E.filtro = { estado: null, etiqueta: '', prestados: false, texto: E.filtro.texto }; pintarColumna(); },
@@ -2557,6 +2838,40 @@ const acciones = {
   'tuit-guardar': () => guardarLibrosTuit(),
 
   'abrir-cita': b => ventanaCita(b.dataset.id),
+  'nueva-sugerencia': b => ventanaSugerencia(b.dataset.libro),
+  'abrir-sugerencia': b => ventanaSugerencia(b.dataset.libro, b.dataset.id),
+  'tipo-sugerencia': b => {
+    const e = sugerenciaEditada;
+    if (!e) return;
+    e.sg.tipo = b.dataset.tipo;
+    $$('#tipos-sug button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    $('#sug-autor-etq').textContent = tipoSugerencia(e.sg.tipo).autor;
+    pintarAccionesSugerencia();
+  },
+  'guardar-sugerencia': () => guardarSugerencia(),
+  'borrar-sugerencia': async () => {
+    const e = sugerenciaEditada;
+    const l = e && libroPorId(e.libroId);
+    if (!l) return;
+    l.sugerencias = (l.sugerencias || []).filter(x => x.id !== e.sg.id);
+    await guardarLibro(l, true);
+    cerrarVentana();
+    pintarTodo();
+    avisar('Borrado');
+  },
+  'sugerencia-a-libros': async () => {
+    const e = leerFormSugerencia();
+    if (!e) return;
+    // se guarda la sugerencia tal cual y se buscan candidatos debajo
+    const l = libroPorId(e.libroId);
+    l.sugerencias ||= [];
+    if (!l.sugerencias.some(x => x.id === e.sg.id)) l.sugerencias.push(e.sg); else l.sugerencias = l.sugerencias.map(x => (x.id === e.sg.id ? e.sg : x));
+    e.nueva = false;
+    await guardarLibro(l, true);
+    buscarPorTitulo([e.sg.titulo, e.sg.autor].filter(Boolean).join(' '));
+  },
+  'modo-citas': b => { E.filtroCitas.modo = b.dataset.modo; E.filtroCitas.texto = ''; pintarColumna(); },
+  'filtro-tipo-sug': b => { E.filtroCitas.tipo = b.dataset.tipo; pintarListaCitas(); $$('[data-accion="filtro-tipo-sug"]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); },
   'lanzar-atajo': b => {
     if (!ajuste.leer('atajoCreado')) { ventanaAtajo(b.dataset.id); return; }
     citaEsperandoAtajo = b.dataset.id;
@@ -2739,7 +3054,9 @@ document.addEventListener('input', e => {
   if (t.dataset.tipo === 'numero') v = Math.max(0, parseInt(v, 10) || 0);
   if (t.dataset.tipo === 'decimal') { v = parseFloat(String(v).replace(',', '.')); v = isFinite(v) ? Math.min(100, Math.max(0, Math.round(v * 10) / 10)) : 0; }
   if (t.dataset.tipo === 'fecha') v = deFechaInput(v);
+  const anterior = l[campo];
   l[campo] = v;
+  if ((campo === 'paginaActual' || campo === 'porcentajeActual') && window.Extras) Extras.anotarAvance(l, campo, anterior);
   if (campo === 'porcentajeActual') {
     l.fechaProgreso = ahora();
     $$('[data-campo="porcentajeActual"]').forEach(x => { if (x !== t) x.value = x.type === 'range' ? Math.round(v) : String(v).replace('.', ','); });
@@ -2791,6 +3108,11 @@ document.addEventListener('change', async e => {
     guardarLibro(l, true);
     if ($('#lista-portadas')) cerrarVentana();
     pintarTodo();
+  }
+  if (archivo === 'cita' && window.Extras?.iaActiva() && !sinConexion()) {
+    const l = libroPorId(E.sel);
+    if (l) Extras.citasDesdeFotos(l, [...archivos]);
+    return;
   }
   if (archivo === 'cita') {
     const l = libroPorId(E.sel);
@@ -2851,6 +3173,9 @@ document.addEventListener('change', async e => {
 // =====================================================================
 //   ARRANQUE
 // =====================================================================
+function aplicarLetra() { document.documentElement.dataset.letra = ajuste.leer('letra', 'sans') === 'serif' ? 'serif' : 'sans'; }
+aplicarLetra();
+
 async function arrancar() {
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(() => { /* sin modo sin conexión */ });
@@ -2885,6 +3210,8 @@ async function arrancar() {
       if (area) { area.value = llegado; procesarPegado(); }
     }, 150);
   }
+  window.Extras?.aplicarAvanceURL();
   if (!persistente) avisar('Este navegador no deja guardar datos (¿modo privado?). Lo que añadas se perderá al cerrar.');
 }
 arrancar();
+addEventListener('resize', () => { const b = $('.barra'); if (b) document.documentElement.style.setProperty('--alto-barra', b.offsetHeight + 'px'); });

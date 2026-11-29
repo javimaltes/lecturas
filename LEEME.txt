@@ -1,6 +1,6 @@
 MIS LIBROS (WEB) - CÓMO PUBLICARLA GRATIS EN GITHUB PAGES
 
-Son 9 archivos: index.html, app.js, palabras.js, sync.js, sw.js, manifest.webmanifest e icono-180/192/512.png
+Son 10 archivos: index.html, app.js, palabras.js, extras.js, sync.js, sw.js, manifest.webmanifest e icono-180/192/512.png
 
 === 1. CREAR EL REPOSITORIO (una sola vez) ===
   github.com -> botón "+" (arriba a la derecha) -> New repository
@@ -11,7 +11,7 @@ Son 9 archivos: index.html, app.js, palabras.js, sync.js, sw.js, manifest.webman
 
 === 2. SUBIR LOS ARCHIVOS ===
   En la página del repositorio, pulsa "uploading an existing file".
-  Arrastra los 9 archivos (no hace falta este LEEME) y pulsa "Commit changes".
+  Arrastra los 10 archivos (no hace falta este LEEME) y pulsa "Commit changes".
 
 === 3. ENCENDER GITHUB PAGES ===
   Pestaña "Settings" del repositorio -> en el menú de la izquierda "Pages".
@@ -172,3 +172,52 @@ PALABRAS EN ESPAÑOL
   a través de rae-api.com (servicio gratuito no oficial); si no está, en Wiktionary.
 - Siempre hay un enlace «Ver en el diccionario de la RAE». Si no la encuentra, copia la definición de
   allí y pégala en «Definición». En cualquier tarjeta puedes escribir «Mi definición».
+
+ME SUGIERE
+- En la ficha de un libro, «Me sugiere» > «Añadir»: apunta una lectura, canción, película o serie, obra de
+  arte u otra cosa que te trae el libro, con autor/artista, por qué y la página (todo opcional menos el título).
+- Si es una lectura, «Buscarlo y apuntarlo en Quiero leerlo» la añade a tus libros. En lo demás hay un
+  enlace para buscarla (Spotify, FilmAffinity, Google Imágenes).
+- Todo lo apuntado sale junto en la pestaña Citas > «Me sugiere», con buscador y filtro por tipo.
+
+ASPECTO
+- Diseño nuevo: más sobrio, inspirado en las apps de escritura. Fondo gris suave, la ficha como una hoja
+  blanca, letra del sistema para manejar la app y Literata para títulos, citas y notas; amarillo de
+  rotulador como único color. Icono nuevo (para verlo en el iPhone, borra el icono antiguo y vuelve a
+  añadir la web a la pantalla de inicio: tus datos no se pierden si usas la sincronización o una copia).
+
+NOVEDADES (noviembre 2026) — ahora son 10 archivos: se añade extras.js
+- Comprobar servicios: Copia y ajustes > «Comprobar servicios». Prueba desde tu dispositivo la búsqueda de
+  libros, diccionarios, tuits, sincronización… «Copiar informe» y pégamelo si algo falla.
+- Llevar a Ulysses: en la ficha, «Más» > «Llevar a Ulysses». Abre una hoja nueva en Ulysses con todo lo
+  apuntado del libro en Markdown (o compártelo como archivo .md, o cópialo).
+- Diario de lectura: cada vez que cambias por dónde vas, se apunta lo leído ese día. En «Mi avance» ves
+  tu ritmo de los últimos 14 días y cuándo acabarías el libro.
+- Una cita al día: arriba en Libros, una de tus citas antiguas. «Otra» cambia; la X la oculta hasta mañana.
+- Buscar en todo: la lupa de arriba busca en libros, citas, notas, capítulos, personajes, palabras y «Me sugiere».
+- Repaso de verbos: en el repaso de palabras, modo «Verbos»: escribes el Präteritum y el Perfekt.
+- Personajes y notas por capítulo: en la ficha, «Añadir a este libro».
+- Relecturas: en un libro leído, «Volver a leerlo» guarda la lectura anterior con sus fechas.
+- «Oye Siri, voy por…»: en «Mi avance» están los pasos para crear el atajo (dirección ?avance=120).
+  En el iPhone el atajo abre Safari, que guarda sus datos aparte: activa la sincronización también allí.
+- Cita como imagen: dentro de una cita, «Imagen» crea una imagen para compartir.
+- Buscar el libro en bibliotecas y librerías: en «Más». Con «Tu biblioteca o eBiblio» añades tu catálogo.
+- Libros parecidos (Open Library): en «Más»; el 🐘 lo apunta en Quiero leerlo.
+- Sagas: en «Datos del libro», saga y número (se rellenan solos si el título lo dice). La ficha muestra
+  los libros de la saga que tienes y busca el siguiente.
+- Sesión de lectura: en «Mi avance», «▶ Empiezo a leer» pone un cronómetro (sigue aunque cierres la app).
+  «Termino» te pregunta por dónde vas. Verás cuánto tiempo lees, cuántas páginas por hora y cuánto te queda.
+- Devolver a tiempo: en un libro de biblioteca o prestado con fecha, «📅 Añadir al calendario» crea el
+  recordatorio (aviso la tarde anterior y esa mañana).
+
+CITAS CON FOTO LEÍDAS POR IA (Gemini)
+- Copia y ajustes > «Leer fotos con IA» > pega una clave gratuita de aistudio.google.com/apikey.
+- Después, en la ficha: «Foto de la página» (una o varias). La IA saca lo subrayado o resaltado, en el
+  idioma del libro, con el número de página y una categoría según el color del rotulador. Corriges, eliges y
+  «Guardar». Si no hay marcas, te ofrece los párrafos para elegir.
+- Las fotos se envían a Google; en el plan gratuito pueden revisarlas. Límite diario gratuito.
+- La clave se guarda solo en ese dispositivo (ponla también en el ordenador si lo usas).
+- Aspecto tipo Ulysses: todo blanco y plano, letra del sistema, marcas de Markdown en gris (#, ##, >),
+  lista de libros como hojas (título, autor, unas líneas de vista previa, portada pequeña a la derecha y
+  anillo de avance) y, en pantallas anchas, barra lateral de biblioteca. En Copia y ajustes puedes volver
+  a la letra con serifa («Letra para leer»).

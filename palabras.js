@@ -327,6 +327,11 @@ const Palabras = (() => {
     const aux = { sein: 'ist', haben: 'hat', 'haben/sein': 'hat/ist', 'sein/haben': 'ist/hat' }[v.aux] || '';
     return [p.palabra, v.prat, v.part ? (aux ? aux + ' ' : '') + v.part : ''].filter(Boolean).join(' · ');
   }
+  function perfektDe(p) {
+    const v = p.verbo || {};
+    const aux = { sein: 'ist', haben: 'hat', 'haben/sein': 'hat/ist', 'sein/haben': 'ist/hat' }[v.aux] || 'hat';
+    return aux + ' ' + (v.part || '');
+  }
   /** Tabla corta con las conjugaciones principales. */
   function tablaVerbo(p) {
     const v = p.verbo;
@@ -565,6 +570,7 @@ const Palabras = (() => {
     reves: { nombre: 'Al revés', nota: 'Ves el significado y piensas la palabra' },
     escribir: { nombre: 'Escribir', nota: 'Ves el significado y escribes la palabra' },
     genero: { nombre: 'der, die, das', nota: 'Eliges el artículo de los sustantivos alemanes' },
+    verbos: { nombre: 'Verbos', nota: 'Escribes el Präteritum y el Perfekt de los verbos alemanes' },
   };
   const QUE = { hoy: 'Las de hoy', todas: 'Todas', dificiles: 'Las difíciles', nuevas: 'Las nuevas' };
   const OPCIONES_INICIALES = { que: 'hoy', modo: 'ver', cuantas: '20', voz: false };
@@ -574,8 +580,9 @@ const Palabras = (() => {
   const esDificil = p => (p.fallos || 0) > 0 && (p.caja || 0) <= 2;
   const esNueva = p => !(p.aciertos || 0) && !(p.fallos || 0);
   const esSustantivoAleman = p => p.idioma === 'de' && !!ARTICULOS[p.genero];
+  const esVerboAleman = p => p.idioma === 'de' && !!(p.verbo?.prat && p.verbo?.part);
   function seleccion(ambito, que, modo) {
-    let l = modo === 'genero' ? ambito.filter(esSustantivoAleman) : ambito;
+    let l = modo === 'genero' ? ambito.filter(esSustantivoAleman) : modo === 'verbos' ? ambito.filter(esVerboAleman) : ambito;
     if (que === 'hoy') l = pendientesDeRepaso(l);
     if (que === 'dificiles') l = l.filter(esDificil);
     if (que === 'nuevas') l = l.filter(esNueva);
@@ -630,6 +637,8 @@ const Palabras = (() => {
     const o = opcionesGuardadas();
     const hayGenero = ambito.some(esSustantivoAleman);
     if (o.modo === 'genero' && !hayGenero) o.modo = 'ver';
+    const hayVerbos = ambito.some(esVerboAleman);
+    if (o.modo === 'verbos' && !hayVerbos) o.modo = 'ver';
     const l = libroPorId(ambitoRepaso.libroId);
     abrirVentana({
       titulo: l ? 'Repasar: ' + tituloVisible(l) : 'Repasar palabras',
@@ -640,7 +649,7 @@ const Palabras = (() => {
             return `<button type="button" data-accion="opcion-repaso" data-grupo="que" data-valor="${k}" aria-pressed="${o.que === k}" ${n ? '' : 'class="vacia"'}><b>${n}</b><small>${t}</small></button>`;
           }).join('')}</div></div>
         <div class="seccion"><h2>Cómo</h2>
-          <div class="estados">${Object.entries(MODOS).filter(([k]) => k !== 'genero' || hayGenero).map(([k, m]) => `<button type="button" class="estado" data-accion="opcion-repaso" data-grupo="modo" data-valor="${k}" aria-pressed="${o.modo === k}"><span><b>${m.nombre}</b><small>${m.nota}</small></span></button>`).join('')}</div></div>
+          <div class="estados">${Object.entries(MODOS).filter(([k]) => (k !== 'genero' || hayGenero) && (k !== 'verbos' || hayVerbos)).map(([k, m]) => `<button type="button" class="estado" data-accion="opcion-repaso" data-grupo="modo" data-valor="${k}" aria-pressed="${o.modo === k}"><span><b>${m.nombre}</b><small>${m.nota}</small></span></button>`).join('')}</div></div>
         <div class="seccion"><h2>Cuántas como máximo</h2>
           <div class="segmentos" style="grid-template-columns:repeat(4,1fr)">${['10', '20', '50', 'todas'].map(k => `<button type="button" data-accion="opcion-repaso" data-grupo="cuantas" data-valor="${k}" aria-pressed="${o.cuantas === k}">${k === 'todas' ? 'Todas' : k}</button>`).join('')}</div></div>
         ${puedeHablar() ? `<label class="interruptor"><input type="checkbox" id="opcion-voz" ${o.voz ? 'checked' : ''}> Leer cada palabra en voz alta</label>` : ''}
@@ -748,6 +757,13 @@ const Palabras = (() => {
       } else if (o.modo === 'reves' || o.modo === 'escribir') {
         cara = `${insignia(p.idioma)}${significadoHTML(p)}${p.frase ? `<span class="frase-tarjeta">${fraseOculta(p.frase, p.palabra)}</span>` : ''}`;
         reverso = `${palabraHTML(p, true)}${bloqueVerbo(p)}${resultado && o.modo === 'escribir' ? `<span class="veredicto ${resultado}">${resultado === 'bien' ? '¡Correcto!' : resultado === 'casi' ? `Casi: escribiste «${esc(escrito)}»` : `Escribiste «${esc(escrito || '—')}»`}</span>` : ''}${p.nota ? `<span class="def-tarjeta"><i>${esc(p.nota)}</i></span>` : ''}${pie(p)}`;
+      } else if (o.modo === 'verbos') {
+        cara = `${insignia(p.idioma)}<b class="palabra-tarjeta">${esc(p.palabra)}</b><span class="def-tarjeta">${esc(resumenSignificado(p))}</span>`;
+        const v = resultadoVerbo || {};
+        const veredicto = (r, esperado, tuyo) => (r === 'bien' ? '<span class="veredicto bien">✓</span>' : `<span class="veredicto ${r}">${r === 'casi' ? 'Casi' : '✗'}${tuyo ? ': escribiste «' + esc(tuyo) + '»' : ''}</span>`);
+        reverso = `<span class="formas-verbo">${esc(formasVerbo(p))}</span>
+          <table class="tabla-verbo"><tr><th>Präteritum</th><td>er ${esc(p.verbo.prat)} ${veredicto(v.prat, p.verbo.prat, v.tuyoPrat)}</td></tr>
+          <tr><th>Perfekt</th><td>er ${esc(perfektDe(p))} ${veredicto(v.perf, perfektDe(p), v.tuyoPerf)}</td></tr></table>${tablaVerbo(p)}`;
       } else {
         cara = `${insignia(p.idioma)}<b class="palabra-tarjeta">${esc(p.palabra)}</b><span class="def-tarjeta">${esc(resumenSignificado(p))}</span>`;
         reverso = `${palabraHTML(p, true)}<span class="veredicto ${resultado}">${resultado === 'bien' ? '¡Correcto!' : 'Era ' + ARTICULOS[p.genero]}</span>`;
@@ -758,10 +774,18 @@ const Palabras = (() => {
           <span class="cara">${cara}${!respondida && (o.modo === 'ver' || o.modo === 'reves') ? '<span class="nota-pequena">Toca para ver la respuesta</span>' : ''}</span>
           ${respondida ? `<span class="reverso">${reverso}</span>` : ''}
         </div>
+        ${o.modo === 'verbos' && !respondida ? `<form class="form-verbo" id="form-verbo">
+          <label class="etiqueta-campo">Präteritum<span class="fila-campo"><span class="prefijo">er</span><input class="campo" id="verbo-prat" placeholder="ging" autocomplete="off" autocapitalize="off" spellcheck="false" lang="de" enterkeyhint="next"></span></label>
+          <label class="etiqueta-campo">Perfekt<span class="fila-campo"><span class="prefijo">er</span><input class="campo" id="verbo-perf" placeholder="ist gegangen" autocomplete="off" autocapitalize="off" spellcheck="false" lang="de" enterkeyhint="done"></span></label>
+          <button class="boton principal" type="submit">Comprobar</button></form>` : ''}
         ${o.modo === 'escribir' && !respondida ? `<form class="fila-campo" id="form-escribir"><input class="campo" id="respuesta-escrita" placeholder="Escribe la palabra" autocomplete="off" autocapitalize="off" spellcheck="false" lang="${p.idioma}" enterkeyhint="done"><button class="boton principal" type="submit">Comprobar</button></form>` : ''}
         ${puedeHablar() && respondida ? `<div style="text-align:center">${botonHablar(articuloTexto(p) + p.palabra, p.idioma)}</div>` : ''}`;
 
-      if (o.modo === 'genero') {
+      if (o.modo === 'verbos') {
+        piePag.innerHTML = respondida
+          ? `<span class="espacio"></span><button type="button" class="boton principal grande" data-accion="siguiente-genero">Siguiente</button>`
+          : `<button type="button" class="boton plano" data-accion="no-lo-se">No lo sé</button><span class="espacio"></span>`;
+      } else if (o.modo === 'genero') {
         piePag.innerHTML = respondida
           ? `<span class="espacio"></span><button type="button" class="boton principal grande" data-accion="siguiente-genero">Siguiente</button>`
           : `<div class="botones-genero">${['m', 'f', 'n'].map(g => `<button type="button" class="boton art-boton art-${g}" data-accion="elegir-genero" data-genero="${g}">${ARTICULOS[g]}</button>`).join('')}</div>`;
@@ -777,6 +801,13 @@ const Palabras = (() => {
           <button type="button" class="boton nota-bien ${sugerida === 'bien' ? 'sugerida' : ''}" data-accion="nota-repaso" data-nota="bien"><b>Bien</b><small>${esc(proximoSiBien(p))}</small></button>
         </div>`;
       }
+      if (o.modo === 'verbos' && !respondida) {
+        const a = $('#verbo-prat');
+        const b = $('#verbo-perf');
+        a.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); b.focus(); } });
+        $('#form-verbo').addEventListener('submit', e => { e.preventDefault(); comprobarVerbo(a.value, b.value); });
+        a.focus();
+      }
       if (o.modo === 'escribir' && !respondida) {
         const i = $('#respuesta-escrita');
         $('#form-escribir').addEventListener('submit', e => { e.preventDefault(); escribirRespuesta(i.value); });
@@ -786,6 +817,29 @@ const Palabras = (() => {
       if (respondida && (o.modo === 'reves' || o.modo === 'escribir')) decir(p);
     };
 
+    let resultadoVerbo = null;
+    const limpia = t => String(t || '').toLowerCase().replace(/^\s*(er|sie|es)\s+/, '').replace(/\s+/g, ' ').trim();
+    const comprobarVerbo = (prat, perf) => {
+      const p = cola[0];
+      const v = p.verbo;
+      const auxEsperado = perfektDe(p).split(' ')[0];
+      const rp = limpia(prat) === limpia(v.prat) ? 'bien' : comprobar(limpia(prat), { ...p, palabra: v.prat }) === 'casi' ? 'casi' : 'mal';
+      const tu = limpia(perf);
+      let rf = 'mal';
+      const opciones = auxEsperado.split('/').map(x => limpia(x + ' ' + v.part));
+      if (opciones.includes(tu)) rf = 'bien';
+      else if (tu.endsWith(limpia(v.part))) rf = 'casi'; // el participio bien, el auxiliar no (o falta)
+      else if (comprobar(tu, { ...p, palabra: perfektDe(p) }) === 'casi') rf = 'casi';
+      resultadoVerbo = { prat: rp, perf: rf, tuyoPrat: rp === 'bien' ? '' : prat.trim(), tuyoPerf: rf === 'bien' ? '' : perf.trim() };
+      resultado = rp === 'bien' && rf === 'bien' ? 'bien' : 'mal';
+      p.verboAciertos = (p.verboAciertos || 0) + (resultado === 'bien' ? 1 : 0);
+      p.verboFallos = (p.verboFallos || 0) + (resultado === 'bien' ? 0 : 1);
+      guardar(p);
+      cuenta[resultado === 'bien' ? 'bien' : 'otra']++;
+      anotadas++;
+      fase = 'respuesta';
+      pintar();
+    };
     const proximoSiBien = p => {
       const d = INTERVALOS[Math.min(INTERVALOS.length - 1, (p.caja || 0) + 1)];
       return d === 1 ? 'Mañana' : `En ${d} días`;
@@ -835,6 +889,7 @@ const Palabras = (() => {
       }
       fase = 'pregunta';
       resultado = null;
+      resultadoVerbo = null;
       pintar();
     };
     const terminar = () => {
@@ -843,17 +898,21 @@ const Palabras = (() => {
       anotadas = 0;
       const r = racha();
       $('#ventana-cuerpo').innerHTML = `<div class="vacio">${icono('tarjetas', 'grande-icono')}<h2>¡Repaso terminado!</h2>
-        <p>${o.modo === 'genero'
-          ? `${cuenta.bien} de ${hechas} artículos acertados.`
+        <p>${o.modo === 'genero' || o.modo === 'verbos'
+          ? `${cuenta.bien} de ${hechas} ${o.modo === 'verbos' ? 'verbos con las dos formas bien' : 'artículos acertados'}.`
           : `${hechas === 1 ? '1 respuesta' : hechas + ' respuestas'}: ${cuenta.bien} bien, ${cuenta.dificil === 1 ? '1 difícil' : cuenta.dificil + ' difíciles'}, ${cuenta.otra} para repetir.`}</p>
         ${r > 1 ? `<p><b>${r} días seguidos</b> repasando.</p>` : ''}
-        <p class="ayuda">${o.modo === 'genero' ? 'La práctica de artículos no cambia cuándo te toca cada tarjeta.' : 'Las que sabías volverán más adelante; las difíciles, mañana.'}</p></div>`;
+        <p class="ayuda">${o.modo === 'genero' || o.modo === 'verbos' ? 'Esta práctica no cambia cuándo te toca cada tarjeta.' : 'Las que sabías volverán más adelante; las difíciles, mañana.'}</p></div>`;
       $('#ventana-pie').innerHTML = `<button type="button" class="boton" data-accion="repasar" data-libro="${esc(ambitoRepaso.libroId)}" data-idioma="${esc(ambitoRepaso.idioma)}">Otro repaso</button>
         <span class="espacio"></span><button type="button" class="boton principal" data-accion="cerrar-ventana">Cerrar</button>`;
     };
 
     const teclas = e => {
       if (e.target.closest('input, textarea')) return;
+      if (o.modo === 'verbos') {
+        if (fase === 'respuesta' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); siguienteGenero(); }
+        return;
+      }
       if (o.modo === 'genero') {
         if (fase === 'pregunta' && ['1', '2', '3'].includes(e.key)) elegirGenero({ 1: 'm', 2: 'f', 3: 'n' }[e.key]);
         else if (fase === 'respuesta' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); siguienteGenero(); }
@@ -874,7 +933,7 @@ const Palabras = (() => {
       },
     });
     document.addEventListener('keydown', teclas);
-    Palabras._sesion = { girar, responder, elegirGenero, siguienteGenero, noLoSe: () => escribirRespuesta('') };
+    Palabras._sesion = { girar, responder, elegirGenero, siguienteGenero, noLoSe: () => (o.modo === 'verbos' ? comprobarVerbo('', '') : escribirRespuesta('')) };
     pintar();
   }
 
