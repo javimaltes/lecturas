@@ -1015,6 +1015,11 @@ const Palabras = (() => {
       const p = nuevaPalabra(r, libroId, $('#frase-palabra')?.value.trim(), parseInt($('#pagina-palabra')?.value, 10) || 0);
       E.palabras.push(p);
       await guardar(p);
+      const lp = libroPorId(libroId);
+      if (lp) {
+        await marcarLeyendo(lp);
+        if (await avanzarHasta(lp, { pagina: p.pagina })) avisar(`Guardada. Vas por la página ${p.pagina}`);
+      }
       const l = libroPorId(libroId);
       if (l && l.idioma !== r.idioma) { l.idioma = r.idioma; guardarLibro(l, true); }
       ajuste.guardar('ultimoIdioma', r.idioma);

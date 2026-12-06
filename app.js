@@ -189,8 +189,36 @@ function dondeCita(c, { capitulo = true, corto = false } = {}) {
   if (corto) return pos || cap;
   return [pos, cap].filter(Boolean).join(' · ');
 }
+/** Si apuntas citas o buscas palabras de un libro del cajón o de «Quiero leerlo», es que lo estás leyendo. */
+async function marcarLeyendo(l) {
+  if (!l || !['Cajón de sastre', 'Quiero leerlo'].includes(l.estado)) return false;
+  l.estado = 'Leyendo';
+  l.fechaInicio ||= ahora();
+  await guardarLibro(l, true);
+  avisar(`«${l.titulo}» pasa a Leyendo`);
+  return true;
+}
+/** Una página (o %) apuntada en una cita o una palabra: si vas más adelante, pasa a ser «Voy por». */
+async function avanzarHasta(l, { pagina = 0, porcentaje = 0 } = {}) {
+  if (!l) return false;
+  const enPct = l.avanceEn === 'porcentaje';
+  let campo, v;
+  if (enPct && porcentaje > 0) { campo = 'porcentajeActual'; v = Math.min(100, porcentaje); }
+  else if (!enPct && pagina > 0 && (!l.paginas || pagina <= l.paginas)) { campo = 'paginaActual'; v = pagina; }
+  else if (enPct && pagina > 0 && l.paginas && pagina <= l.paginas) { campo = 'porcentajeActual'; v = Math.round(pagina / l.paginas * 1000) / 10; }
+  else return false;
+  const anterior = l[campo] || 0;
+  if (v <= anterior) return false;
+  l[campo] = v;
+  window.Extras?.anotarAvance(l, campo, anterior);
+  l.fechaProgreso = ahora();
+  await guardarLibro(l, true);
+  return true;
+}
+
 /** Una cita nueva empieza como la última del libro: con página o con porcentaje (ebook). */
 function citaNueva(l, imagen = '') {
+  marcarLeyendo(l);
   const ultima = E.citas.filter(x => x.libroId === l.id).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))[0];
   const ebook = ultima ? ultima.ubicacion === 'porcentaje' : l.avanceEn === 'porcentaje';
   const c = { id: uid(), libroId: l.id, imagen, pagina: ebook ? 0 : (l.paginaActual || 0), comentario: '', texto: '', categoria: -1, fecha: ahora() };
@@ -211,6 +239,8 @@ function guardarLibro(l, inmediato = false) {
 async function anadirLibro(l) {
   E.libros.unshift(l);
   await BD.poner('libros', l);
+  // sin portada (p. ej. encontrado por la IA o creado a mano): se busca sola por el título
+  if (!l.portada && l.titulo && !l.pendiente) setTimeout(() => portadaAutomatica(l), 50);
 }
 async function borrarLibro(l) {
   E.libros = E.libros.filter(x => x.id !== l.id);
@@ -418,7 +448,43 @@ const Buscador = {
     for (const i of [1, 2, 3, 0]) if (rs[i].d?.portada) { d.portada = rs[i].d.portada; break; }
     if (!d.portada && d.titulo) d.portada = `https://covers.openlibrary.org/b/isbn/${isbns[0]}-L.jpg?default=false`;
     const sinRed = !d.titulo && rs.every(r => ERRORES_RED.includes(r.estado));
-    return { d: d.titulo ? d : null, sinRed, informe: rs.map((r, i) => nombres[i] + ': ' + r.estado) };
+    const informe = rs.map((r, i) => nombres[i] + ': ' + r.estado);
+    // Más fuentes solo si las anteriores no lo tienen
+    if (!d.titulo && !sinRed && /^9783/.test(isbns[0])) {
+      const dnb = await this.fuenteDNB(isbns[0]);
+      informe.push('Biblioteca Nacional Alemana: ' + dnb.estado);
+      if (dnb.d) Object.assign(d, dnb.d);
+    }
+    if (!d.titulo && !sinRed && window.Extras?.iaActiva()) {
+      try {
+        const ia = await Extras.libroPorIsbnIA(isbns[0]);
+        informe.push('Búsqueda en internet con IA: ' + (ia ? 'encontrado' : 'no lo encuentra'));
+        if (ia) Object.assign(d, ia, { isbn: isbns[0] });
+      } catch (e) { informe.push('Búsqueda en internet con IA: ' + e.message); }
+    }
+    return { d: d.titulo ? d : null, sinRed, informe };
+  },
+
+  /** Deutsche Nationalbibliothek: muy completa para libros alemanes, también los recién salidos. */
+  async fuenteDNB(isbn) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 9000);
+      const r = await fetch(`https://services.dnb.de/sru/dnb?version=1.1&operation=searchRetrieve&recordSchema=oai_dc&maximumRecords=1&query=num%3D${isbn}`, { signal: ctrl.signal });
+      clearTimeout(t);
+      if (!r.ok) return { d: null, estado: 'error ' + r.status };
+      const xml = new DOMParser().parseFromString(await r.text(), 'application/xml');
+      const uno = n => xml.getElementsByTagNameNS('*', n)[0]?.textContent?.trim() || '';
+      const titulo = uno('title');
+      if (!titulo) return { d: null, estado: 'no lo tiene' };
+      const [tit, resp] = titulo.split(' / ');
+      const autores = [...xml.getElementsByTagNameNS('*', 'creator')].map(x => x.textContent.replace(/\s*\[.*?\]\s*/g, '').trim())
+        .map(a => (/^([^,]+),\s*(.+)$/.test(a) ? a.replace(/^([^,]+),\s*(.+)$/, '$2 $1') : a)).filter(Boolean);
+      const ext = xml.getElementsByTagNameNS('*', 'format')[0]?.textContent || '';
+      return { d: { titulo: tit.replace(/\s*:\s*/, ': ').trim(), autores: autores.join(', ') || (resp || '').trim(), editorial: uno('publisher').replace(/^.*?:\s*/, ''), fechaPublicacion: (uno('date').match(/\d{4}/) || [''])[0], paginas: +((ext.match(/(\d+)\s*Seiten/) || [])[1] || 0), idioma: 'de' }, estado: 'encontrado' };
+    } catch (e) {
+      return { d: null, estado: e.name === 'AbortError' ? 'no responde' : 'no deja consultarse desde aquí' };
+    }
   },
 
   /** Por título, autor o lo que escribas. Junta Google y Apple Books. */
@@ -1760,7 +1826,8 @@ async function buscarYAnadirIsbn(isbn) {
     return;
   }
   estadoEscaner(`El ISBN <b>${esc(isbn)}</b> no está en las bases de datos que consulto.`);
-  destino.innerHTML = `<p class="ayuda">Pasa con libros de editoriales pequeñas, ediciones muy nuevas o antiguas. Escribe el título (y si quieres el autor): lo busco así y se guarda con este ISBN.</p>
+  destino.innerHTML = `<p class="ayuda">Pasa con libros de editoriales pequeñas, ediciones muy nuevas o antiguas. Escribe el título (y si quieres el autor): lo busco así y se guarda con este ISBN.
+    ${window.Extras?.iaActiva() ? '' : ' Si no lo sabes, <a class="enlace-externo" href="https://www.google.com/search?q=' + encodeURIComponent(isbn) + '" target="_blank" rel="noopener">búscalo en Google ↗</a>; o activa la IA (Copia y ajustes) para que lo busque ella sola.'}</p>
     <form class="fila-campo" data-form="titulo-isbn"><input class="campo" id="titulo-isbn" placeholder="Título del libro" autocomplete="off" enterkeyhint="search"><button class="boton principal" type="submit">Buscar</button></form>
     <div id="resultados" data-isbn="${esc(isbn)}"></div>
     <div class="fila-campo" style="flex-wrap:wrap">
@@ -2182,7 +2249,10 @@ function ventanaCita(id, empezarMarcando = false, enfocar = false) {
       if (citaVacia(c) && E.citas.includes(c) && citaProtegida !== c.id) {
         E.citas = E.citas.filter(x => x !== c);
         BD.borrar('citas', c.id);
+        return;
       }
+      const lc = libroPorId(c.libroId);
+      avanzarHasta(lc, c.ubicacion === 'porcentaje' ? { porcentaje: c.porcentaje } : { pagina: c.pagina }).then(si => { if (si) { pintarTodo(); avisar(`Vas por ${lc.avanceEn === 'porcentaje' ? 'el ' + textoPct(lc.porcentajeActual) : 'la página ' + lc.paginaActual}`); } });
     },
     cuerpo: `
       ${!c.texto && !c.imagen && esIPhone() ? `<div class="consejo">${icono('texto')}<p><b>Escanear texto:</b> toca el cuadro de abajo y, en el menú que aparece, elige «Escanear texto» (o el icono de un recuadro con líneas del teclado). Apunta a la página, selecciona las líneas subrayadas y pulsa «Insertar». O usa el botón «Escanear con el iPhone».</p></div>` : ''}

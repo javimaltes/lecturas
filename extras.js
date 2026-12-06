@@ -806,8 +806,9 @@ const Extras = (() => {
     ajuste.guardar('modeloGemini', mejor);
     return mejor;
   }
-  async function generar(partes, json = true) {
-    const cuerpo = { contents: [{ role: 'user', parts: partes }], generationConfig: { temperature: 0, ...(json ? { responseMimeType: 'application/json' } : {}) } };
+  async function generar(partes, json = true, { buscar = false } = {}) {
+    // con la búsqueda de Google no se puede pedir JSON estricto: se pide en el texto y se extrae
+    const cuerpo = { contents: [{ role: 'user', parts: partes }], generationConfig: { temperature: 0, ...(json && !buscar ? { responseMimeType: 'application/json' } : {}) }, ...(buscar ? { tools: [{ google_search: {} }] } : {}) };
     let modelo = await modeloIA();
     let r;
     try { r = await pedirGemini(`models/${modelo}:generateContent`, cuerpo); } catch (e) {
@@ -818,7 +819,24 @@ const Extras = (() => {
     const texto = (r.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
     if (!texto) throw new Error(r.promptFeedback?.blockReason ? 'Gemini no ha querido leer esta foto.' : 'Gemini no ha devuelto nada.');
     if (!json) return texto;
-    try { return JSON.parse(texto.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { throw new Error('Gemini ha respondido algo que no entiendo. Prueba otra vez.'); }
+    try { return JSON.parse(texto.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { /* sigue */ }
+    const m = texto.match(/\{[\s\S]*\}/);
+    try { if (m) return JSON.parse(m[0]); } catch { /* sigue */ }
+    throw new Error('Gemini ha respondido algo que no entiendo. Prueba otra vez.');
+  }
+  /** Busca en internet (Google) los datos de un ISBN que no está en las bases de datos de libros. */
+  async function libroPorIsbnIA(isbn) {
+    const r = await generar([{ text: `Busca en internet el libro con ISBN ${isbn} (puede ser muy reciente; mira la editorial, librerías como Casa del Libro, Todostuslibros, Amazon o la Agencia del ISBN).
+Responde SOLO con un objeto JSON, sin nada más:
+{"encontrado": true o false, "titulo": "", "subtitulo": "", "autores": ["…"], "editorial": "", "fecha": "AAAA o AAAA-MM-DD", "paginas": número o null, "idioma": "código de dos letras", "sinopsis": "2 a 4 frases"}
+Si no encuentras una fuente que dé exactamente ese ISBN, responde {"encontrado": false}. No inventes nada.` }], true, { buscar: true });
+    if (!r?.encontrado || !r.titulo) return null;
+    return {
+      titulo: [r.titulo, r.subtitulo].filter(Boolean).join(': ').trim(),
+      autores: (Array.isArray(r.autores) ? r.autores : [r.autores]).filter(Boolean).join(', '),
+      editorial: r.editorial || '', fechaPublicacion: String(r.fecha || '').slice(0, 10), paginas: +r.paginas || 0,
+      descripcion: r.sinopsis || '', idioma: String(r.idioma || '').slice(0, 2).toLowerCase(), portada: '', fuente: 'IA',
+    };
   }
   async function leerPaginaIA(dataURL, idioma) {
     const nombreIdioma = IDIOMA_NOMBRE[idioma] || 'el idioma que veas';
@@ -1064,7 +1082,7 @@ Responde solo con JSON:
   });
 
   return {
-    iaActiva, citasDesdeFotos, comprobarIA, leerPaginaIA,
+    iaActiva, citasDesdeFotos, libroPorIsbnIA, comprobarIA, leerPaginaIA,
     anotarAvance, ritmoHTML, bandaSesion, botonCalendario, icsDevolucion, citaDelDia, seccionesExtra, relecturasHTML, sagaHTML, seccionMas, serieDelTitulo,
     markdownLibro, imagenCita, aplicarAvanceURL, ritmo,
   };
