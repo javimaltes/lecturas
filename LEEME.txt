@@ -230,3 +230,11 @@ DICIEMBRE 2026
 - ISBN difíciles: si Google, Apple y Open Library no lo tienen, se prueba en la Biblioteca Nacional Alemana
   (libros alemanes) y, si tienes activada la IA, se busca en internet con Gemini y Google. La portada se
   busca sola después por el título.
+- Al buscar palabras, la página tiene flechas ▲▼ (mantén pulsado para ir deprisa) y se recuerda mientras
+  buscas varias palabras seguidas del mismo libro.
+- Buscar palabras desde una cita: dentro de la cita, «Buscar una palabra de la cita» y toca la palabra.
+  Se busca en el idioma del libro, con la frase de la cita y su página ya puestas. «Volver a la cita» te
+  devuelve. Las palabras que ya tienes guardadas salen subrayadas en amarillo.
+- Ordenar la lista: toca «↕ …» encima de la lista. Por añadidos, últimos leídos, título (sin contar «El»,
+  «La», «Der», «The»…), autor (por apellido), fecha en que lo acabaste o año de publicación; con «↕» le das
+  la vuelta. Y agrupar por estado, autor, año en que lo leíste o saga. Se recuerda.

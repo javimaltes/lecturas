@@ -8,6 +8,7 @@
    ===================================================================== */
 
 const Palabras = (() => {
+  const paginaElegida = {}; // por libro: la última página elegida al buscar palabras
   const IDIOMAS = {
     en: { nombre: 'Inglés', corto: 'EN', voz: 'en-GB' },
     de: { nombre: 'Alemán', corto: 'DE', voz: 'de-DE' },
@@ -450,7 +451,16 @@ const Palabras = (() => {
   let idiomaBusqueda = 'en';
   let libroBusqueda = '';
   let ultimoResultado = null;
-  function ventanaBuscar(libroId) {
+  let desdeCita = null; // { citaId, frase, pagina } cuando se busca tocando una palabra de una cita
+  /** Desde una cita: busca la palabra tocada, con la frase de la cita y su página ya puestas. */
+  function buscarDesdeCita({ libroId, palabra, frase, pagina, citaId }) {
+    ventanaBuscar(libroId, { citaId, frase, pagina });
+    $('#palabra-buscada').value = palabra;
+    hacerBusqueda(libroId);
+  }
+  function ventanaBuscar(libroId, origen = null) {
+    desdeCita = origen;
+    if (origen?.pagina) paginaElegida[libroId || ''] = origen.pagina;
     libroBusqueda = libroId || '';
     const l = libroPorId(libroId);
     idiomaBusqueda = idiomaPorDefecto(l);
@@ -461,7 +471,9 @@ const Palabras = (() => {
         <div class="segmentos" id="idiomas-busqueda">${Object.entries(IDIOMAS).map(([k, v]) => `<button type="button" data-accion="idioma-busqueda" data-idioma="${k}" aria-pressed="${idiomaBusqueda === k}">${v.nombre}</button>`).join('')}</div>
         <form class="fila-campo" id="form-palabra"><input class="campo" id="palabra-buscada" placeholder="Escribe la palabra" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button class="boton principal" type="submit">Buscar</button></form>
         <div id="resultado-palabra"></div>`,
-      pie: `<button type="button" class="boton principal" data-accion="cerrar-ventana">Hecho</button>`,
+      pie: origen?.citaId
+        ? `<button type="button" class="boton" data-accion="volver-a-cita" data-id="${esc(origen.citaId)}">${icono('atras')} Volver a la cita</button><span class="espacio"></span><button type="button" class="boton principal" data-accion="cerrar-ventana">Hecho</button>`
+        : `<button type="button" class="boton principal" data-accion="cerrar-ventana">Hecho</button>`,
     });
     $('#form-palabra').addEventListener('submit', e => { e.preventDefault(); hacerBusqueda(libroId); });
     setTimeout(() => $('#palabra-buscada')?.focus(), 60);
@@ -506,12 +518,19 @@ const Palabras = (() => {
             <label class="etiqueta-campo"><span>Definición ${r.idioma === 'es' ? '' : '<span class="nota-pequena">(opcional)</span>'}</span><textarea class="campo" id="definicion-manual" rows="2" placeholder="Con tus palabras, o la que hayas encontrado en otro diccionario"></textarea></label>
             ${r.idioma === 'de' ? camposGenero('manual', r.genero || '', r.plural || '') : ''}
           </div>` : ''}
-          <label class="etiqueta-campo" style="width:110px">Página<input class="campo" id="pagina-palabra" type="number" min="0" inputmode="numeric" value="${libroPorId(libroId)?.paginaActual || ''}"></label>
+          <div class="etiqueta-campo">Página${(() => {
+            const lb = libroPorId(libroId);
+            const v = Math.max(paginaElegida[libroId || ''] || 0, lb?.avanceEn === 'porcentaje' ? 0 : (lb?.paginaActual || 0));
+            return campoPagina({ id: 'pagina-palabra', valor: v, attrs: lb?.paginas ? `max="${lb.paginas}"` : '' });
+          })()}</div>
           <span class="espacio"></span>
           <button type="button" class="boton principal" data-accion="guardar-palabra" data-libro="${esc(libroId || '')}">${icono('tarjetas')} Guardar tarjeta</button>
         </div>`;
     }
     cont.innerHTML = html;
+    if (desdeCita?.frase && $('#frase-palabra')) $('#frase-palabra').value = desdeCita.frase;
+    // la página que elijas se recuerda mientras buscas varias palabras seguidas
+    $('#pagina-palabra')?.addEventListener('input', e => { paginaElegida[libroId || ''] = parseInt(e.target.value, 10) || 0; });
   }
 
   // ---------- Ventana: una palabra ----------
@@ -535,7 +554,7 @@ const Palabras = (() => {
         ${p.idioma === 'de' && !p.verbo ? camposGenero('p', p.genero || '', p.plural || '') : ''}
         <label class="etiqueta-campo">Frase del libro<textarea class="campo" id="p-frase" rows="2">${esc(p.frase)}</textarea></label>
         <div class="dos">
-          <label class="etiqueta-campo">Página<input class="campo" id="p-pagina" type="number" min="0" inputmode="numeric" value="${p.pagina || ''}"></label>
+          <div class="etiqueta-campo">Página${campoPagina({ id: 'p-pagina', valor: p.pagina, attrs: libroPorId(p.libroId)?.paginas ? `max="${libroPorId(p.libroId).paginas}"` : '' })}</div>
           <label class="etiqueta-campo">Libro<input class="campo" value="${esc(l ? tituloVisible(l) : 'Sin libro')}" disabled></label>
         </div>
         <label class="etiqueta-campo">Nota<textarea class="campo" id="p-nota" rows="2" placeholder="Un truco para recordarla, una palabra parecida…">${esc(p.nota)}</textarea></label>
@@ -996,6 +1015,7 @@ const Palabras = (() => {
   // ---------- Acciones ----------
   Object.assign(acciones, {
     'buscar-palabra': b => ventanaBuscar(b.dataset.libro || E.sel || ''),
+    'volver-a-cita': b => ventanaCita(b.dataset.id),
     'idioma-busqueda': b => {
       idiomaBusqueda = b.dataset.idioma;
       ajuste.guardar('ultimoIdioma', idiomaBusqueda);
@@ -1119,6 +1139,6 @@ const Palabras = (() => {
   setTimeout(() => { completarPendientes(); completarGeneros(); }, 3000);
   if (puedeHablar()) speechSynthesis.getVoices(); // carga las voces
 
-  return { pintarColumna, seccionFicha, csvAnki, txtAnki, textoQuizlet, buscar, definicionesWikitext, limpiarWiki, calificar, comprobar, INTERVALOS };
+  return { buscarDesdeCita, pintarColumna, seccionFicha, csvAnki, txtAnki, textoQuizlet, buscar, definicionesWikitext, limpiarWiki, calificar, comprobar, INTERVALOS };
 })();
 window.Palabras = Palabras;

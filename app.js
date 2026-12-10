@@ -217,6 +217,35 @@ async function avanzarHasta(l, { pagina = 0, porcentaje = 0 } = {}) {
 }
 
 /** Una cita nueva empieza como la última del libro: con página o con porcentaje (ebook). */
+// ----- Buscar una palabra tocándola en la cita -----
+const RE_PALABRA = /[A-Za-zÀ-ÖØ-öø-ÿĀ-žẞß][A-Za-zÀ-ÖØ-öø-ÿĀ-žẞß'’-]*/g;
+function pintarPalabrasCita(c) {
+  const cont = $('#palabras-cita');
+  if (!cont) return;
+  const texto = $('#cita-texto')?.value || c.texto || '';
+  if (!texto.trim()) { cont.innerHTML = '<p class="nota-pequena">Escribe antes la cita.</p>'; return; }
+  const guardadas = new Set(E.palabras.filter(p => p.libroId === c.libroId).map(p => p.palabra.toLowerCase()));
+  let html = '', i = 0, m;
+  RE_PALABRA.lastIndex = 0;
+  while ((m = RE_PALABRA.exec(texto))) {
+    html += esc(texto.slice(i, m.index));
+    const w = m[0].replace(/[-'’]+$/, '');
+    html += `<button type="button" class="palabra-cita${guardadas.has(w.toLowerCase()) ? ' guardada' : ''}" data-accion="palabra-de-cita" data-pos="${m.index}" data-palabra="${esc(w)}">${esc(m[0])}</button>`;
+    i = m.index + m[0].length;
+  }
+  html += esc(texto.slice(i));
+  cont.innerHTML = `<p class="nota-pequena" style="margin:0 0 6px">Toca la palabra que quieras buscar.</p><div class="texto-palabras">${html}</div>`;
+}
+/** La frase de la cita en la que está la palabra (para la tarjeta). */
+function fraseDe(texto, pos) {
+  const fin = /[.!?…;]/;
+  let a = pos, b = pos;
+  while (a > 0 && !fin.test(texto[a - 1])) a--;
+  while (b < texto.length && !fin.test(texto[b])) b++;
+  const f = texto.slice(a, Math.min(texto.length, b + 1)).replace(/\s+/g, ' ').trim();
+  return f.length > 300 ? f.slice(0, 300) + '…' : f;
+}
+
 function citaNueva(l, imagen = '') {
   marcarLeyendo(l);
   const ultima = E.citas.filter(x => x.libroId === l.id).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))[0];
@@ -1167,7 +1196,8 @@ function pintarColumna() {
       <button type="button" class="chip ${E.filtro.prestados ? 'activo' : ''}" data-accion="filtro-prestados" aria-pressed="${E.filtro.prestados}">${icono('biblioteca')} Biblioteca y prestados</button>
       ${hayFiltro ? `<button type="button" class="boton plano" data-accion="quitar-filtros">Quitar filtros</button>` : ''}
     </div>
-    <p class="contador" id="contador"></p>
+    <div class="linea-contador"><p class="contador" id="contador"></p><span class="espacio"></span>
+      <button type="button" class="boton plano boton-orden" data-accion="ventana-orden">↕ ${esc(ORDENES[ordenLibros()].nombre)}${agruparLibros() !== 'nada' ? ', por ' + esc(AGRUPACIONES[agruparLibros()].nombre) : ''}</button></div>
     <div class="lista" role="list" id="lista-libros"></div>`;
   pintarListaLibros();
   if (enFoco) {
@@ -1181,9 +1211,74 @@ function pintarColumna() {
 function pintarListaLibros() {
   const lista = $('#lista-libros');
   if (!lista) return;
-  const libros = E.libros.filter(pasaFiltros);
+  const libros = ordenar(E.libros.filter(pasaFiltros));
   $('#contador').textContent = libros.length === E.libros.length ? `${libros.length} libros` : `${libros.length} de ${E.libros.length} libros`;
-  lista.innerHTML = libros.length ? libros.map(filaLibro).join('') : `<div class="vacio"><p>Ningún libro coincide con lo que buscas.</p></div>`;
+  if (!libros.length) { lista.innerHTML = `<div class="vacio"><p>Ningún libro coincide con lo que buscas.</p></div>`; return; }
+  const g = AGRUPACIONES[agruparLibros()];
+  if (!g.clave) { lista.innerHTML = libros.map(filaLibro).join(''); return; }
+  // grupos en el orden en que aparece su primer libro (o en su propio orden, si lo tiene)
+  const grupos = new Map();
+  for (const l of libros) { const k = g.clave(l); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(l); }
+  let claves = [...grupos.keys()];
+  if (g.ordenGrupos) claves = g.ordenGrupos(claves);
+  lista.innerHTML = claves.map(k => `<h3 class="grupo-lista">${esc(k)} <small>${grupos.get(k).length}</small></h3>${grupos.get(k).map(filaLibro).join('')}`).join('');
+}
+
+// ----- Ordenar y agrupar la lista -----
+const ARTICULOS_TITULO = /^(el|la|los|las|lo|un|una|unos|unas|the|a|an|der|die|das|ein|eine|le|les|l'|il|lo|gli|i)\s+|^l'/i;
+const claveTitulo = l => tituloVisible(l).replace(/^[«"“¿¡(\[]+/, '').replace(ARTICULOS_TITULO, '').trim();
+/** Apellido del primer autor: «Apellido, Nombre» o la última palabra. */
+function apellido(l) {
+  const a = String(l.autores || '').split(/;|,(?=\s*[A-ZÁÉÍÓÚ][^,]*\s[A-ZÁÉÍÓÚ])|\s+y\s+|\s+&\s+/)[0].trim();
+  if (!a) return '~';
+  if (a.includes(',')) return a.split(',')[0].trim();
+  const p = a.split(/\s+/);
+  return p[p.length - 1];
+}
+const fechaDe = (...fs) => fs.map(f => (f ? new Date(f).getTime() : 0)).find(Boolean) || 0;
+const comparar = (a, b) => String(a).localeCompare(String(b), 'es', { sensitivity: 'base', numeric: true });
+const ORDENES = {
+  recientes: { nombre: 'añadidos', desc: true, valor: l => fechaDe(l.fechaAlta) },
+  actividad: { nombre: 'últimos leídos', desc: true, valor: l => fechaDe(l.fechaProgreso, l.fechaFin, l.fechaInicio, l.fechaAlta) },
+  titulo: { nombre: 'título', texto: true, valor: claveTitulo },
+  autor: { nombre: 'autor', texto: true, valor: l => apellido(l) + ' ' + claveTitulo(l) },
+  terminado: { nombre: 'fecha en que lo acabé', desc: true, valor: l => fechaDe(l.fechaFin) },
+  publicacion: { nombre: 'año de publicación', desc: true, valor: l => parseInt(String(l.fechaPublicacion || '').slice(0, 4), 10) || 0 },
+};
+const AGRUPACIONES = {
+  nada: { nombre: '' },
+  estado: { nombre: 'estado', clave: l => l.estado, ordenGrupos: ks => ESTADOS.map(e => e.id).filter(id => ks.includes(id)) },
+  autor: { nombre: 'autor', clave: l => (String(l.autores || '').split(/;|\s+y\s+|\s+&\s+/)[0].split(/,(?=\s*[A-ZÁÉÍÓÚ][^,]*\s)/)[0].trim() || 'Sin autor') },
+  anio: { nombre: 'año en que lo leí', clave: l => (l.fechaFin ? String(new Date(l.fechaFin).getFullYear()) : l.estado === 'Leyendo' ? 'Leyendo ahora' : 'Sin terminar'),
+    ordenGrupos: ks => [...ks.filter(k => k === 'Leyendo ahora'), ...ks.filter(k => /^\d+$/.test(k)).sort((a, b) => b - a), ...ks.filter(k => k === 'Sin terminar')] },
+  saga: { nombre: 'saga', clave: l => l.serie || 'Sin saga', ordenGrupos: ks => [...ks.filter(k => k !== 'Sin saga').sort(comparar), ...ks.filter(k => k === 'Sin saga')] },
+};
+const ordenLibros = () => (ORDENES[ajuste.leer('ordenLibros', 'recientes')] ? ajuste.leer('ordenLibros', 'recientes') : 'recientes');
+const agruparLibros = () => (AGRUPACIONES[ajuste.leer('agruparLibros', 'nada')] ? ajuste.leer('agruparLibros', 'nada') : 'nada');
+const ordenInvertido = () => ajuste.leer('ordenInvertido') === '1';
+function ventanaOrden() {
+  const o = ORDENES[ordenLibros()];
+  const sentido = o.texto ? (ordenInvertido() ? 'De la Z a la A' : 'De la A a la Z') : (o.desc !== ordenInvertido() ? 'Lo más reciente primero' : 'Lo más antiguo primero');
+  const cuerpo = `<div class="opciones-orden"><p class="titulo-grupos" style="margin-left:0">Ordenar por</p>
+      ${Object.entries(ORDENES).map(([k, x]) => `<button type="button" class="grupo ${ordenLibros() === k ? 'activo' : ''}" data-accion="elegir-orden" data-valor="${k}"><span>${esc(x.nombre[0].toUpperCase() + x.nombre.slice(1))}</span>${ordenLibros() === k ? '<small>✓</small>' : ''}</button>`).join('')}
+      <button type="button" class="boton" data-accion="invertir-orden" style="align-self:flex-start;margin:6px 0 4px">↕ ${sentido}</button>
+      <p class="titulo-grupos" style="margin-left:0">Agrupar</p>
+      ${Object.entries(AGRUPACIONES).map(([k, x]) => `<button type="button" class="grupo ${agruparLibros() === k ? 'activo' : ''}" data-accion="elegir-agrupar" data-valor="${k}"><span>${k === 'nada' ? 'Sin agrupar' : 'Por ' + esc(x.nombre)}</span>${agruparLibros() === k ? '<small>✓</small>' : ''}</button>`).join('')}</div>`;
+  if ($('.opciones-orden')) { $('.opciones-orden').outerHTML = cuerpo; return; }
+  abrirVentana({ titulo: 'Ordenar la lista', cuerpo, pie: `<span class="espacio"></span><button type="button" class="boton principal" data-accion="cerrar-ventana">Hecho</button>` });
+}
+function ordenar(libros) {
+  const o = ORDENES[ordenLibros()];
+  const sentido = (o.desc ? -1 : 1) * (ordenInvertido() ? -1 : 1);
+  return libros.map((l, i) => ({ l, i, v: o.valor(l) }))
+    .sort((a, b) => {
+      // los que no tienen el dato (sin fecha, sin año) van al final siempre
+      const va = o.texto ? a.v : a.v || null, vb = o.texto ? b.v : b.v || null;
+      if (va == null && vb != null) return 1;
+      if (vb == null && va != null) return -1;
+      const r = o.texto ? comparar(va, vb) : (va || 0) - (vb || 0);
+      return r * sentido || a.i - b.i;
+    }).map(x => x.l);
 }
 
 /** En el iPhone, Safari y el icono de la pantalla de inicio guardan los datos por separado. */
@@ -2259,6 +2354,8 @@ function ventanaCita(id, empezarMarcando = false, enfocar = false) {
       <div id="aviso-atajo"></div>
       <label class="etiqueta-campo">Texto de la cita
         <textarea class="campo" id="cita-texto" rows="5" style="font-family:var(--f-titulo);font-size:16px" placeholder="Escríbela o sácala de la foto">${esc(c.texto)}</textarea></label>
+      <button type="button" class="boton plano" data-accion="ver-palabras-cita" data-id="${c.id}" style="align-self:flex-start;padding-left:0">${icono('texto')} Buscar una palabra de la cita</button>
+      <div id="palabras-cita" class="palabras-cita" hidden></div>
       <div class="fila-campo" style="flex-wrap:wrap">
         ${c.imagen ? `<button type="button" class="boton" data-accion="marcar-cita" data-id="${c.id}">${icono('texto')} ${c.texto ? 'Volver a marcar en la foto' : 'Sacar el texto de la foto'}</button>` : ''}
         ${esIPhone() ? `<button type="button" class="boton" data-accion="lanzar-atajo" data-id="${c.id}">${icono('camara')} Escanear con el iPhone</button>` : ''}
@@ -2842,6 +2939,10 @@ const acciones = {
     avisar('Guardado. Se completará cuando vuelva la cobertura.');
   },
   'cerrar-ventana': () => cerrarVentana(),
+  'invertir-orden': () => { ajuste.guardar('ordenInvertido', ordenInvertido() ? '0' : '1'); pintarColumna(); ventanaOrden(); },
+  'ventana-orden': () => ventanaOrden(),
+  'elegir-orden': b => { ajuste.guardar('ordenLibros', b.dataset.valor); ajuste.guardar('ordenInvertido', '0'); pintarColumna(); ventanaOrden(); },
+  'elegir-agrupar': b => { ajuste.guardar('agruparLibros', b.dataset.valor); pintarColumna(); ventanaOrden(); },
   'grupo-todos': () => { E.vista = 'libros'; E.filtro.estado = null; E.filtro.prestados = false; E.filtro.etiqueta = ''; pintarTodo(); },
   'grupo-estado': b => { E.vista = 'libros'; E.filtro.estado = b.dataset.estado; E.filtro.prestados = false; E.filtro.etiqueta = ''; pintarTodo(); },
   'grupo-prestados': () => { E.vista = 'libros'; E.filtro.estado = null; E.filtro.prestados = true; E.filtro.etiqueta = ''; pintarTodo(); },
@@ -2908,6 +3009,27 @@ const acciones = {
   'tuit-guardar': () => guardarLibrosTuit(),
 
   'abrir-cita': b => ventanaCita(b.dataset.id),
+  'ver-palabras-cita': b => {
+    const c = E.citas.find(x => x.id === b.dataset.id);
+    const cont = $('#palabras-cita');
+    if (!c || !cont) return;
+    cont.hidden = !cont.hidden;
+    if (!cont.hidden) pintarPalabrasCita(c);
+  },
+  'palabra-de-cita': b => {
+    const id = $('[data-accion="ver-palabras-cita"]')?.dataset.id;
+    const c = E.citas.find(x => x.id === id);
+    if (!c) return;
+    const texto = $('#cita-texto')?.value || c.texto;
+    let palabra = b.dataset.palabra;
+    const l = libroPorId(c.libroId);
+    // en alemán, mayúscula = sustantivo; salvo al empezar frase, donde puede ser cualquier cosa
+    const pos = +b.dataset.pos;
+    const antes = texto.slice(0, pos).trim();
+    const enMedio = antes && !/[.!?…:«»"“„]$/.test(antes);
+    if (!((l?.idioma || '') === 'de' && enMedio)) palabra = palabra.toLowerCase();
+    Palabras.buscarDesdeCita({ libroId: c.libroId, palabra, frase: fraseDe(texto, pos), pagina: c.ubicacion === 'porcentaje' ? 0 : c.pagina, citaId: c.id });
+  },
   'nueva-sugerencia': b => ventanaSugerencia(b.dataset.libro),
   'abrir-sugerencia': b => ventanaSugerencia(b.dataset.libro, b.dataset.id),
   'tipo-sugerencia': b => {
@@ -3151,6 +3273,8 @@ document.addEventListener('change', async e => {
   const t = e.target;
   if (t.id === 'filtro-estado') { E.filtro.estado = t.value || null; pintarColumna(); return; }
   if (t.id === 'filtro-etiqueta') { E.filtro.etiqueta = t.value; pintarColumna(); return; }
+  if (t.id === 'orden-libros') { ajuste.guardar('ordenLibros', t.value); ajuste.guardar('ordenInvertido', '0'); pintarColumna(); return; }
+  if (t.id === 'agrupar-libros') { ajuste.guardar('agruparLibros', t.value); pintarColumna(); return; }
   if (t.dataset.repintar) { pintarFicha(); return; }
   if (t.dataset.catColor !== undefined || t.dataset.catNombre !== undefined) return;
   if ((t.dataset.campo === 'titulo' || t.dataset.campo === 'autores') && E.sel) {
