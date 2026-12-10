@@ -391,6 +391,7 @@ const Palabras = (() => {
         <button type="button" class="boton principal" data-accion="buscar-palabra" data-libro="${l.id}">${icono('buscar')} Buscar una palabra</button>
         ${lista.length ? `<button type="button" class="boton" data-accion="repasar" data-libro="${l.id}">${icono('tarjetas')} Repasar${toca ? ` (${toca})` : ''}</button>` : ''}
       </div>
+      ${window.Mas ? Mas.termometroLibro(l) : ''}
       <p class="ayuda">En español, inglés o alemán. Cada palabra que guardes se convierte en una tarjeta para repasar.</p>
     </section>`;
   }
@@ -409,6 +410,7 @@ const Palabras = (() => {
         </select>` : ''}
       </div>
       <div id="banda-repaso"></div>
+      ${window.Mas && !filtro.texto ? Mas.termometroIdiomas(filtro.idioma, filtro.libro) : ''}
       <div class="fila-campo" style="flex-wrap:wrap"><button type="button" class="boton" data-accion="buscar-palabra" data-libro="${esc(filtro.libro)}">${icono('mas')} Buscar una palabra</button>
         ${E.palabras.length ? `<button type="button" class="boton" data-accion="abrir-exportar">${icono('descargar')} Llevar a Anki o Quizlet</button>` : ''}</div>
       <p class="contador" id="contador-palabras"></p>
@@ -1139,6 +1141,6 @@ const Palabras = (() => {
   setTimeout(() => { completarPendientes(); completarGeneros(); }, 3000);
   if (puedeHablar()) speechSynthesis.getVoices(); // carga las voces
 
-  return { buscarDesdeCita, pintarColumna, seccionFicha, csvAnki, txtAnki, textoQuizlet, buscar, definicionesWikitext, limpiarWiki, calificar, comprobar, INTERVALOS };
+  return { buscarDesdeCita, ventanaBuscar, pintarColumna, seccionFicha, csvAnki, txtAnki, textoQuizlet, buscar, definicionesWikitext, limpiarWiki, calificar, comprobar, INTERVALOS };
 })();
 window.Palabras = Palabras;

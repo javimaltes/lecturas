@@ -238,3 +238,19 @@ DICIEMBRE 2026
 - Ordenar la lista: toca «↕ …» encima de la lista. Por añadidos, últimos leídos, título (sin contar «El»,
   «La», «Der», «The»…), autor (por apellido), fecha en que lo acabaste o año de publicación; con «↕» le das
   la vuelta. Y agrupar por estado, autor, año en que lo leíste o saga. Se recuerda.
+
+— Diciembre (10): aspecto
+· Los libros sin portada tienen una tapa de tela con su título y autor (en la lista, la inicial). Cada libro siempre sale del mismo color.
+· Las portadas tienen lomo, como un libro de verdad.
+· En la ficha, la portada se refleja difuminada detrás del título. En el móvil, portada y título van lado a lado.
+· «Cambiar portada» es ahora un enlace discreto.
+
+— Diciembre (10): siete apartados nuevos
+Hay un archivo nuevo, mas.js: súbelo junto con los demás.
+· Colecciones: pon filtros en la lista (estado, etiqueta, búsqueda…) y pulsa «☆ Guardar como colección» junto al número de libros. Salen como chips encima de la lista (en el iPad, en la barra lateral). Tócala otra vez para quitarla; «Editar» para cambiarle el nombre o borrarla. Se sincronizan.
+· Citas de fuera de los libros: en Citas, «Cita de otra fuente»: película o serie, canción, artículo, podcast, conversación u otro. Si el título coincide con algo de «Me sugiere», queda enlazado. Se filtran con los chips de fuente y se pueden llevar a Ulysses.
+· Conexiones: al abrir una cita, abajo, «Se relaciona con» enseña citas de otros libros que comparten palabras, categoría o etiquetas. «🎲 Sorpréndeme» abre una al azar.
+· Hilo: en cada cita, lo que piensas cada vez que vuelves a ella, con fecha.
+· Calendario de lectura: en «Mi avance» de un libro (y en la barra lateral del iPad). Cada día con la portada de lo que leíste; tócalo para ver páginas, minutos, citas y palabras. Desliza para cambiar de mes.
+· Termómetro de idioma: en Palabras y en la sección Palabras de cada libro: cada cuántas páginas buscas una palabra, al principio y últimamente.
+· Modo mesilla: en «Mi avance». Pantalla negra con letra ámbar, cronómetro, página con ▲▼ y botones Cita y Palabra. «Termino» guarda la sesión. La pantalla no se apaga mientras está abierto (en iPhone con iOS 16.4 o posterior).

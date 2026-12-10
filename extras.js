@@ -243,7 +243,7 @@ const Extras = (() => {
         ${grupo.length > 1 ? `<button type="button" class="boton plano" data-accion="otra-cita-dia">Otra</button>` : ''}
         <button type="button" class="boton plano icono-solo" data-accion="ocultar-cita-dia" aria-label="Ocultar hasta mañana" title="Ocultar hasta mañana">${icono('x')}</button></p>
       <button type="button" class="cita-dia-texto" data-accion="abrir-cita" data-id="${c.id}"><blockquote>${esc(c.texto.length > 320 ? c.texto.slice(0, 320) + '…' : c.texto)}</blockquote>
-        <span class="pie">${esc([l?.titulo, l?.autores, dondeCita(c)].filter(Boolean).join(', '))}</span></button>
+        <span class="pie">${esc(origenCita(c, { conAutor: true }))}</span></button>
     </div>`;
   }
 
@@ -280,8 +280,8 @@ const Extras = (() => {
     const fila = (accion, attrs, titulo, texto, pie) => `<button type="button" class="resultado-todo" data-accion="${accion}" ${attrs}><b>${titulo}</b>${texto ? `<span>${texto}</span>` : ''}${pie ? `<small>${esc(pie)}</small>` : ''}</button>`;
     const libros = E.libros.filter(l => [l.titulo, l.autores, l.editorial, (l.etiquetas || []).join(' '), l.serie].some(tiene));
     if (libros.length) grupos.push(['Libros', libros.map(l => fila('ir-a-libro', `data-id="${l.id}"`, resaltar(l.titulo, q), resaltar(l.autores, q), l.estado))]);
-    const citas = E.citas.filter(x => tiene(x.texto) || tiene(x.comentario));
-    if (citas.length) grupos.push(['Citas', citas.map(x => { const l = libroPorId(x.libroId); return fila('abrir-cita', `data-id="${x.id}"`, '“' + resaltar(tiene(x.texto) ? x.texto : x.comentario, q) + '”', '', [l?.titulo, dondeCita(x)].filter(Boolean).join(', ')); })]);
+    const citas = E.citas.filter(x => [x.texto, x.comentario, x.fuente?.titulo, x.fuente?.autor, ...(x.hilo || []).map(h => h.texto)].some(tiene));
+    if (citas.length) grupos.push(['Citas', citas.map(x => { const enHilo = (x.hilo || []).find(h => tiene(h.texto)); const t = tiene(x.texto) ? x.texto : tiene(x.comentario) ? x.comentario : enHilo ? enHilo.texto : x.texto; return fila('abrir-cita', `data-id="${x.id}"`, '“' + resaltar(t, q) + '”', '', origenCita(x)); })]);
     const notas = [];
     for (const l of E.libros) {
       if (tiene(l.notas)) notas.push(fila('ir-a-libro', `data-id="${l.id}"`, resaltar(l.notas, q), '', l.titulo + ', mis notas'));
@@ -467,6 +467,7 @@ const Extras = (() => {
         const pie = [dondeCita(c), categoria(c.categoria)?.nombre].filter(Boolean).join(', ');
         if (pie) md.push('>', '> *' + pie + '*');
         if (c.comentario) md.push('', c.comentario);
+        for (const h of c.hilo || []) md.push('', `*${fechaCorta(h.fecha)}:* ${h.texto}`);
       }
     }
     const personajes = [...(l.personajes || [])].sort(LISTAS.personajes.orden);
@@ -554,8 +555,9 @@ const Extras = (() => {
     y += 70;
     ctx.font = `italic 400 34px ${serif}`;
     ctx.fillStyle = col.tinta2;
-    for (const ln of partirLineas(ctx, [l?.titulo, l?.autores].filter(Boolean).join(', '), W - 2 * M).slice(0, 2)) { ctx.fillText(ln, M, y); y += 46; }
-    const donde = dondeCita(c);
+    const origen = l ? [l.titulo, l.autores].filter(Boolean).join(', ') : [c.fuente?.titulo, c.fuente?.autor].filter(Boolean).join(', ');
+    for (const ln of partirLineas(ctx, origen, W - 2 * M).slice(0, 2)) { ctx.fillText(ln, M, y); y += 46; }
+    const donde = l ? dondeCita(c) : (c.fuente?.donde || '');
     if (donde) { ctx.font = `400 28px -apple-system, "Helvetica Neue", Arial, sans-serif`; ctx.fillText(donde, M, y + 6); }
     ctx.font = `600 26px -apple-system, "Helvetica Neue", Arial, sans-serif`;
     ctx.fillStyle = col.tinta2;
