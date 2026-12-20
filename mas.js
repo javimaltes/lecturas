@@ -435,6 +435,398 @@ const Mas = (() => {
     await avanzarHasta(l, pct ? { porcentaje: mesilla.valor } : { pagina: mesilla.valor });
   }
 
+
+  // =====================================================================
+  //   Papelera: lo borrado se puede recuperar durante 30 días
+  // =====================================================================
+  const DIAS_PAPELERA = 30;
+  const papelera = () => (E.papelera || []).slice().sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+  async function purgarPapelera() {
+    const limite = Date.now() - DIAS_PAPELERA * 86400000;
+    const viejos = (E.papelera || []).filter(p => new Date(p.fecha) < limite);
+    for (const p of viejos) await BD.borrarCrudo('papelera', p.id);
+    E.papelera = (E.papelera || []).filter(p => !viejos.includes(p));
+  }
+  function nombreDe(p) {
+    const o = p.obj || {};
+    if (p.a === 'libros') return { icono: '📕', tipo: 'Libro', texto: o.titulo || 'Sin título', pie: o.autores || '' };
+    if (p.a === 'citas') return { icono: '❝', tipo: 'Cita', texto: (o.texto || o.comentario || (o.imagen ? 'Foto de una página' : '')).slice(0, 140), pie: origenCita(o) || (E.papelera || []).find(x => x.a === 'libros' && x.obj.id === o.libroId)?.obj.titulo || '' };
+    if (p.a === 'palabras') return { icono: 'Aa', tipo: 'Palabra', texto: o.palabra || '', pie: libroPorId(o.libroId)?.titulo || '' };
+    return { icono: '☆', tipo: 'Colección', texto: o.nombre || '', pie: '' };
+  }
+  const queda = p => Math.max(0, DIAS_PAPELERA - Math.floor((Date.now() - new Date(p.fecha)) / 86400000));
+  function bloquePapelera() {
+    const n = (E.papelera || []).length;
+    return `<div class="bloque-copia">
+      <h3 class="seccion" style="margin:0;font-size:15px">Papelera</h3>
+      <p class="ayuda">${n ? `${plural(n, 'cosa borrada', 'cosas borradas')} en los últimos ${DIAS_PAPELERA} días en este dispositivo.` : `Vacía. Lo que borres se queda aquí ${DIAS_PAPELERA} días por si te arrepientes.`}</p>
+      ${n ? `<div class="botones"><button type="button" class="boton" data-accion="abrir-papelera">🗑 Abrir la papelera</button></div>` : ''}
+    </div>`;
+  }
+  function ventanaPapelera() {
+    abrirVentana({ titulo: 'Papelera', cuerpo: '<div id="lista-papelera"></div>', pie: '<span class="espacio"></span><button type="button" class="boton principal" data-accion="cerrar-ventana">Hecho</button>' });
+    pintarPapelera();
+  }
+  function pintarPapelera() {
+    const z = $('#lista-papelera');
+    if (!z) return;
+    const ps = papelera();
+    // las citas que se fueron con su libro se enseñan dentro del libro
+    const conLibro = new Set(ps.filter(p => p.a === 'libros').map(p => p.grupo));
+    const visibles = ps.filter(p => !(p.a === 'citas' && conLibro.has(p.grupo)));
+    if (!visibles.length) { z.innerHTML = `<div class="vacio"><span style="font-size:36px">🗑</span><h2>La papelera está vacía</h2><p>Lo que borres se queda aquí ${DIAS_PAPELERA} días.</p></div>`; return; }
+    z.innerHTML = `<p class="ayuda" style="margin-top:0">Se vacía sola: cada cosa se borra del todo a los ${DIAS_PAPELERA} días. Al recuperar algo vuelve también a tus otros dispositivos.</p>
+      ${visibles.map(p => {
+        const d = nombreDe(p);
+        const citas = p.a === 'libros' ? ps.filter(x => x.a === 'citas' && x.grupo === p.grupo).length : 0;
+        return `<div class="fila-papelera"><span class="icono-papelera">${p.a === 'libros' ? portadaHTML(p.obj) : d.icono}</span>
+          <span class="texto-papelera"><small>${d.tipo}${citas ? ` con ${plural(citas, 'cita', 'citas')}` : ''} · ${queda(p) === 1 ? 'queda 1 día' : `quedan ${queda(p)} días`}</small><b>${esc(d.texto)}</b>${d.pie ? `<small>${esc(d.pie)}</small>` : ''}</span>
+          <span class="botones-papelera"><button type="button" class="boton" data-accion="recuperar" data-id="${p.id}">Recuperar</button>
+          <button type="button" class="boton plano peligro icono-solo" data-accion="borrar-del-todo" data-id="${p.id}" aria-label="Borrar del todo" title="Borrar del todo">${icono('x')}</button></span></div>`;
+      }).join('')}
+      <div class="fila-campo" style="justify-content:flex-end;margin-top:8px"><span id="zona-vaciar"><button type="button" class="boton plano peligro" data-accion="pedir-vaciar-papelera">Vaciar la papelera</button></span></div>`;
+  }
+  async function sacar(p) {
+    E.papelera = (E.papelera || []).filter(x => x.id !== p.id);
+    await BD.borrarCrudo('papelera', p.id);
+  }
+  /** Devuelve una cosa a su sitio. Si es una cita de un libro borrado, vuelve también el libro. */
+  async function recuperar(id) {
+    const p = (E.papelera || []).find(x => x.id === id);
+    if (!p) return;
+    if (p.a === 'libros' || (p.a === 'citas' && !libroPorId(p.obj.libroId) && (E.papelera || []).some(x => x.a === 'libros' && x.obj.id === p.obj.libroId))) {
+      const libro = p.a === 'libros' ? p : E.papelera.find(x => x.a === 'libros' && x.obj.id === p.obj.libroId);
+      return recuperarGrupo(libro.grupo);
+    }
+    await devolver(p);
+    terminar(`${nombreDe(p).tipo} recuperada`.replace('Libro recuperada', 'Libro recuperado'));
+  }
+  async function devolver(p) {
+    const lista = E[p.a] || (E[p.a] = []);
+    if (!lista.some(x => x.id === p.obj.id)) lista.push(p.obj);
+    await BD.poner(p.a, p.obj); // fecha nueva: gana al borrado en la sincronización
+    await BD.borrarCrudo('borrados', p.obj.id).catch(() => {});
+    await sacar(p);
+  }
+  async function recuperarGrupo(grupo) {
+    const ps = (E.papelera || []).filter(x => x.grupo === grupo);
+    if (!ps.length) return;
+    for (const p of ps.sort((a, b) => (a.a === 'libros' ? -1 : 0) - (b.a === 'libros' ? -1 : 0))) await devolver(p);
+    E.libros.sort((a, b) => String(b.fechaAlta).localeCompare(String(a.fechaAlta)));
+    const libro = ps.find(p => p.a === 'libros');
+    terminar(libro ? `«${libro.obj.titulo}» recuperado${ps.length > 1 ? ` con ${plural(ps.length - 1, 'cita', 'citas')}` : ''}` : 'Recuperado');
+  }
+  function terminar(texto) {
+    avisar(texto);
+    if ($('#lista-papelera')) pintarPapelera();
+    pintarTodo();
+  }
+  async function borrarDelTodo(id) {
+    const p = (E.papelera || []).find(x => x.id === id);
+    if (!p) return;
+    for (const x of p.a === 'libros' ? E.papelera.filter(y => y.grupo === p.grupo) : [p]) await sacar(x);
+    pintarPapelera();
+  }
+
+  // =====================================================================
+  //   Cita que sigue en otra página: las dos fotos se juntan en una
+  // =====================================================================
+  const cargarImagen = src => new Promise((ok, mal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = mal; i.src = src; });
+  async function juntarFotos(arriba, archivo) {
+    const url = URL.createObjectURL(archivo);
+    try {
+      const [a, b] = await Promise.all([cargarImagen(arriba), cargarImagen(url)]);
+      const ancho = Math.min(1600, Math.max(a.naturalWidth, b.naturalWidth));
+      const ha = Math.round(a.naturalHeight * ancho / a.naturalWidth);
+      const hb = Math.round(b.naturalHeight * ancho / b.naturalWidth);
+      const sep = 18;
+      const cv = document.createElement('canvas');
+      cv.width = ancho; cv.height = ha + sep + hb;
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = '#9a9a9a'; ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.drawImage(a, 0, 0, ancho, ha);
+      ctx.drawImage(b, 0, ha + sep, ancho, hb);
+      return cv.toDataURL('image/jpeg', 0.82);
+    } finally { URL.revokeObjectURL(url); }
+  }
+  async function anadirPaginaSiguiente(c, archivo) {
+    avisar('Juntando las dos páginas…');
+    try {
+      c.imagen = await juntarFotos(c.imagen, archivo);
+      delete c.imagenH; delete c.imagenLargo; // la foto ha cambiado: se vuelve a subir al sincronizar
+      if (c.ubicacion !== 'porcentaje') {
+        const desde = c.pagina || libroPorId(c.libroId)?.paginaActual || 0;
+        if (desde) { c.pagina ||= desde; c.paginaHasta = Math.max(c.paginaHasta || desde, desde) + 1; }
+      }
+      await BD.poner('citas', c);
+      citaProtegida = c.id;
+      ventanaMarcar(c.id); // marca las líneas de las dos páginas; el texto se junta
+    } catch { avisar('No he podido juntar las fotos'); }
+  }
+
+  // =====================================================================
+  //   Dictar a Siri: ?cita=… o ?nota=… (con &libro=… opcional)
+  // =====================================================================
+  function libroDeAhora(nombre) {
+    const n = sinAcentos(nombre || '');
+    const abierta = !n && E.libros.find(l => l.sesion?.inicio);
+    if (abierta) return abierta;
+    return E.libros.filter(l => (n ? sinAcentos(l.titulo).includes(n) : l.estado === 'Leyendo'))
+      .sort((a, b) => String(b.fechaProgreso || b.fechaInicio || '').localeCompare(String(a.fechaProgreso || a.fechaInicio || '')))[0];
+  }
+  const capitalizar = t => t.charAt(0).toUpperCase() + t.slice(1);
+  async function aplicarDictadoURL() {
+    const ps = new URLSearchParams(location.search);
+    const cita = ps.get('cita');
+    const nota = ps.get('nota');
+    if (cita == null && nota == null) return;
+    history.replaceState(null, '', location.pathname);
+    const texto = capitalizar(String(cita ?? nota).trim());
+    if (!texto) { avisar('No ha llegado ningún texto'); return; }
+    const l = libroDeAhora(ps.get('libro'));
+    if (!l) { avisar(ps.get('libro') ? 'No encuentro ese libro' : 'No tienes ningún libro en «Leyendo»'); return; }
+    E.sel = l.id;
+    E.vista = 'libros';
+    if (cita != null) {
+      const c = citaNueva(l);
+      c.texto = texto;
+      c.dictada = true;
+      E.citas.push(c);
+      await BD.poner('citas', c);
+      pintarTodo();
+      ventanaCita(c.id);
+      avisar(`Cita guardada en «${l.titulo}»${dondeCita(c) ? ', ' + dondeCita(c) : ''}`);
+    } else {
+      const pagina = l.avanceEn === 'porcentaje' ? 0 : (l.paginaActual || 0);
+      (l.notasPagina ||= []).push({ id: uid(), pagina, texto, fecha: ahora() });
+      await guardarLibro(l, true);
+      pintarTodo();
+      avisar(`Nota guardada en «${l.titulo}»${pagina ? ', p. ' + pagina : ''}`);
+    }
+  }
+  function ventanaDictado() {
+    const app = location.origin + location.pathname;
+    const pasos = (nombre, param, pregunta) => `<ol class="pasos-atajo">
+        <li>En la app <b>Atajos</b>, crea un atajo nuevo y llámalo <b>${nombre}</b>.</li>
+        <li>Añade la acción <b>Dictar texto</b> (idioma: español, o el del libro). ${pregunta}</li>
+        <li>Añade <b>Codificar URL</b> con el <b>Texto dictado</b>.</li>
+        <li>Añade <b>Abrir URL</b> y escribe <code class="codigo-url">${esc(app)}?${param}=</code> y, justo detrás, la variable <b>Texto codificado</b>.</li>
+      </ol>`;
+    abrirVentana({
+      titulo: 'Dictar a Siri',
+      cuerpo: `<p class="ayuda" style="margin-top:0">Dices la frase en voz alta y se guarda en el libro que estás leyendo, en la página por la que vas. Si tienes una sesión de lectura en marcha, va a ese libro.</p>
+        <h3 class="titulo-pasos">«Oye Siri, apunta una cita»</h3>${pasos('Apunta una cita', 'cita', 'Siri te dejará hablar hasta que hagas una pausa.')}
+        <h3 class="titulo-pasos">«Oye Siri, apunta una nota»</h3>${pasos('Apunta una nota', 'nota', '')}
+        <p class="ayuda">La cita se abre para que la repases y le pongas categoría. La nota va a «Notas por página». Para otro libro, añade <code>&amp;libro=zauberberg</code> antes de la variable en la dirección.</p>
+        <div class="consejo">${icono('nube')}<p><b>Importante en el iPhone:</b> el atajo abre la web en Safari, que guarda sus datos aparte de la app de la pantalla de inicio. Activa la sincronización también en Safari (mismo repositorio y clave) para que llegue a tu app.</p></div>`,
+      pie: `<button type="button" class="boton" data-accion="copiar-url-dictado" data-param="cita">${icono('copiar')} Dirección para citas</button>
+        <button type="button" class="boton" data-accion="copiar-url-dictado" data-param="nota">${icono('copiar')} Para notas</button>
+        <span class="espacio"></span><button type="button" class="boton principal" data-accion="cerrar-ventana">Hecho</button>`,
+    });
+  }
+
+
+  // =====================================================================
+  //   Escribir a pantalla completa (las notas del libro, al estilo Ulysses)
+  // =====================================================================
+  let escritorio = null; // { libroId, t }
+  const contarPalabras = t => (String(t).match(/[\p{L}\p{N}][\p{L}\p{N}'’\-]*/gu) || []).length;
+  function abrirEscritorio(l) {
+    escritorio = { libroId: l.id };
+    const d = document.createElement('div');
+    d.id = 'escritorio';
+    d.className = 'escritorio';
+    d.setAttribute('role', 'dialog');
+    d.setAttribute('aria-label', 'Notas de ' + l.titulo);
+    d.innerHTML = `<div class="escritorio-barra"><span class="escritorio-titulo">${esc(l.titulo)}</span><span class="espacio"></span>
+        <span class="escritorio-cuenta" id="escritorio-cuenta"></span>
+        <button type="button" class="boton principal" data-accion="escritorio-cerrar">Hecho</button></div>
+      <textarea id="escritorio-texto" class="escritorio-texto" spellcheck="true" placeholder="Escribe…">${esc(l.notas || '')}</textarea>
+      <div class="escritorio-espejo" id="escritorio-espejo" aria-hidden="true"></div>`;
+    document.body.appendChild(d);
+    document.body.classList.add('con-escritorio');
+    const ta = $('#escritorio-texto');
+    const cuenta = () => { const n = contarPalabras(ta.value); $('#escritorio-cuenta').textContent = n === 1 ? '1 palabra' : `${n.toLocaleString('es-ES')} palabras`; };
+    cuenta();
+    ta.addEventListener('input', () => {
+      cuenta();
+      centrar();
+      const lb = libroPorId(escritorio?.libroId);
+      if (!lb) return;
+      lb.notas = ta.value;
+      clearTimeout(escritorio.t);
+      escritorio.t = setTimeout(() => guardarLibro(lb, true), 700);
+    });
+    ta.addEventListener('keydown', e => {
+      if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) { e.preventDefault(); e.stopPropagation(); cerrarEscritorio(); }
+    });
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    requestAnimationFrame(centrar);
+  }
+  /** Máquina de escribir: la línea en la que escribes se queda a media altura. */
+  function centrar() {
+    const ta = $('#escritorio-texto'), esp = $('#escritorio-espejo');
+    if (!ta || !esp) return;
+    const cs = getComputedStyle(ta);
+    for (const k of ['fontFamily', 'fontSize', 'lineHeight', 'letterSpacing', 'paddingLeft', 'paddingRight', 'paddingTop', 'boxSizing', 'wordSpacing']) esp.style[k] = cs[k];
+    esp.style.width = ta.clientWidth + 'px';
+    esp.textContent = ta.value.slice(0, ta.selectionStart);
+    const marca = document.createElement('span');
+    marca.textContent = '​';
+    esp.appendChild(marca);
+    const y = marca.offsetTop;
+    ta.scrollTop = Math.max(0, y - ta.clientHeight * 0.45);
+  }
+  async function cerrarEscritorio() {
+    if (!escritorio) return;
+    const l = libroPorId(escritorio.libroId);
+    clearTimeout(escritorio.t);
+    const ta = $('#escritorio-texto');
+    if (l && ta) { l.notas = ta.value; await guardarLibro(l, true); }
+    escritorio = null;
+    $('#escritorio')?.remove();
+    document.body.classList.remove('con-escritorio');
+    pintarTodo();
+  }
+
+  // =====================================================================
+  //   Toda la biblioteca en Markdown, en un .zip (para Obsidian, Ulysses…)
+  // =====================================================================
+  const TABLA_CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = TABLA_CRC[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  /** Zip sin comprimir: los nombres en UTF-8, para que salgan bien las tildes. */
+  function crearZip(archivos) {
+    const enc = new TextEncoder();
+    const ahoraD = new Date();
+    const hora = (ahoraD.getHours() << 11) | (ahoraD.getMinutes() << 5) | (ahoraD.getSeconds() >> 1);
+    const dia = ((ahoraD.getFullYear() - 1980) << 9) | ((ahoraD.getMonth() + 1) << 5) | ahoraD.getDate();
+    const partes = [], central = [];
+    let pos = 0;
+    for (const a of archivos) {
+      const nombre = enc.encode(a.nombre);
+      const datos = typeof a.datos === 'string' ? enc.encode(a.datos) : a.datos;
+      const crc = crc32(datos);
+      const cab = new DataView(new ArrayBuffer(30));
+      cab.setUint32(0, 0x04034b50, true); cab.setUint16(4, 20, true); cab.setUint16(6, 0x0800, true); cab.setUint16(8, 0, true);
+      cab.setUint16(10, hora, true); cab.setUint16(12, dia, true); cab.setUint32(14, crc, true);
+      cab.setUint32(18, datos.length, true); cab.setUint32(22, datos.length, true); cab.setUint16(26, nombre.length, true); cab.setUint16(28, 0, true);
+      partes.push(new Uint8Array(cab.buffer), nombre, datos);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+      c.setUint16(12, hora, true); c.setUint16(14, dia, true); c.setUint32(16, crc, true); c.setUint32(20, datos.length, true); c.setUint32(24, datos.length, true);
+      c.setUint16(28, nombre.length, true); c.setUint32(42, pos, true);
+      central.push(new Uint8Array(c.buffer), nombre);
+      pos += 30 + nombre.length + datos.length;
+    }
+    const tamCentral = central.reduce((n, x) => n + x.length, 0);
+    const fin = new DataView(new ArrayBuffer(22));
+    fin.setUint32(0, 0x06054b50, true); fin.setUint16(8, archivos.length, true); fin.setUint16(10, archivos.length, true);
+    fin.setUint32(12, tamCentral, true); fin.setUint32(16, pos, true);
+    return new Blob([...partes, ...central, new Uint8Array(fin.buffer)], { type: 'application/zip' });
+  }
+  const limpioNombre = t => String(t || '').replace(/[\\/:*?"<>|#^[\]]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 70) || 'Sin título';
+  const bytesDe = dataURL => { const b = atob(String(dataURL).split(',')[1] || ''); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+  const extDe = dataURL => (/^data:image\/png/.test(dataURL) ? 'png' : 'jpg');
+  const yaml = v => JSON.stringify(v);
+  function frontMatter(l) {
+    const f = [['titulo', l.titulo], ['autor', l.autores], ['estado', l.estado], ['editorial', l.editorial], ['publicado', String(l.fechaPublicacion || '').slice(0, 4)],
+      ['paginas', l.paginas || ''], ['isbn', l.isbn], ['serie', l.serie ? `${l.serie}${l.numeroSerie ? ' ' + l.numeroSerie : ''}` : ''],
+      ['empezado', l.fechaInicio ? String(l.fechaInicio).slice(0, 10) : ''], ['terminado', l.fechaFin ? String(l.fechaFin).slice(0, 10) : ''],
+      ['de', l.procedencia && l.procedencia !== 'Mío' ? l.procedencia : ''], ['portada', /^https?:/.test(l.portada || '') ? l.portada : '']]
+      .filter(([, v]) => v !== '' && v != null).map(([k, v]) => `${k}: ${typeof v === 'number' ? v : yaml(String(v))}`);
+    if ((l.etiquetas || []).length) f.push('etiquetas:', ...l.etiquetas.map(t => `  - ${yaml(t)}`));
+    return `---\n${f.join('\n')}\n---\n\n`;
+  }
+  function archivosMarkdown({ fotos = true } = {}) {
+    const raiz = 'Mis Libros/';
+    const archivos = [];
+    const usados = new Set();
+    const carpetaDe = new Map();
+    for (const l of E.libros) {
+      let n = limpioNombre(l.titulo) + (l.autores ? ` (${limpioNombre(String(l.autores).split(/[,;]/)[0])})` : '');
+      let k = 2;
+      const base = n;
+      while (usados.has(n.toLowerCase())) n = `${base} ${k++}`;
+      usados.add(n.toLowerCase());
+      carpetaDe.set(l.id, n);
+      const dir = `${raiz}Libros/${n}/`;
+      let md = frontMatter(l) + Extras.markdownLibro(l);
+      if (fotos) {
+        if (String(l.portada || '').startsWith('data:')) {
+          const nom = 'portada.' + extDe(l.portada);
+          archivos.push({ nombre: dir + nom, datos: bytesDe(l.portada) });
+          md = frontMatter(l) + `![Portada](${encodeURI(nom)})\n\n` + Extras.markdownLibro(l);
+        }
+        const conFoto = citasDe(l.id).filter(c => String(c.imagen || '').startsWith('data:'));
+        if (conFoto.length) {
+          md += '\n## Fotos de las citas\n';
+          conFoto.forEach((c, i) => {
+            const nom = `fotos/cita ${i + 1}${c.pagina ? ' - p. ' + c.pagina : ''}.${extDe(c.imagen)}`;
+            archivos.push({ nombre: dir + nom, datos: bytesDe(c.imagen) });
+            md += `\n![${c.texto ? esc(c.texto.slice(0, 60)).replace(/[[\]]/g, '') : 'Foto de la cita'}](${encodeURI(nom)})\n`;
+            if (c.texto) md += `\n> ${c.texto.split('\n').join('\n> ')}\n`;
+          });
+        }
+      }
+      archivos.push({ nombre: `${dir}${n}.md`, datos: md });
+    }
+    // citas de fuera de los libros
+    const fuera = E.citas.filter(c => !libroPorId(c.libroId) && (c.texto || c.comentario));
+    if (fuera.length) {
+      const md = ['# Citas de fuera de los libros'];
+      for (const t of TIPOS_FUENTE) {
+        const cs = fuera.filter(c => (c.fuente?.tipo || 'otro') === t.k);
+        if (!cs.length) continue;
+        md.push('', `## ${t.e} ${t.n}`);
+        for (const c of cs) {
+          md.push('');
+          if (c.texto) md.push(...c.texto.split('\n').map(x => '> ' + x));
+          const pie = [c.fuente?.titulo, c.fuente?.autor, c.fuente?.donde].filter(Boolean).join(', ');
+          if (pie) md.push('>', `> *${pie}*`);
+          if (c.fuente?.enlace) md.push('', c.fuente.enlace);
+          if (c.comentario) md.push('', c.comentario);
+          for (const h of c.hilo || []) md.push('', `*${fechaCorta(h.fecha)}:* ${h.texto}`);
+        }
+      }
+      archivos.push({ nombre: raiz + 'Citas de fuera de los libros.md', datos: md.join('\n') + '\n' });
+    }
+    // palabras sin libro
+    const sueltas = E.palabras.filter(p => !libroPorId(p.libroId));
+    if (sueltas.length) {
+      const ART = { m: 'der ', f: 'die ', n: 'das ' };
+      const md = ['# Palabras sin libro', '', ...sueltas.map(p => `- **${p.idioma === 'de' ? (ART[p.genero] || '') : ''}${p.palabra}** (${String(p.idioma).toUpperCase()})${(p.traducciones || []).length ? ': ' + p.traducciones.join(', ') : ''}${p.miDefinicion ? ' — ' + p.miDefinicion : ''}`)];
+      archivos.push({ nombre: raiz + 'Palabras sin libro.md', datos: md.join('\n') + '\n' });
+    }
+    // índice, por estados, con enlaces que entienden Obsidian y los editores de Markdown
+    const indice = ['# Mis Libros', '', `Exportado el ${fechaCorta(ahora())}: ${plural(E.libros.length, 'libro', 'libros')}, ${plural(E.citas.length, 'cita', 'citas')} y ${plural(E.palabras.length, 'palabra', 'palabras')}.`];
+    for (const est of ['Leyendo', 'Quiero leerlo', 'Cajón de sastre', 'Leído', 'Abandonado']) {
+      const ls = E.libros.filter(l => l.estado === est).sort((a, b) => String(b.fechaFin || b.fechaAlta).localeCompare(String(a.fechaFin || a.fechaAlta)));
+      if (!ls.length) continue;
+      indice.push('', `## ${est}`, '');
+      for (const l of ls) { const c = carpetaDe.get(l.id); indice.push(`- [${l.titulo}](${encodeURI(`Libros/${c}/${c}.md`)})${l.autores ? ', ' + l.autores : ''}${l.fechaFin && est === 'Leído' ? ` (${fechaCorta(l.fechaFin)})` : ''}`); }
+    }
+    archivos.unshift({ nombre: raiz + 'Índice.md', datos: indice.join('\n') + '\n' });
+    return archivos;
+  }
+  function bloqueMarkdown() {
+    if (!E.libros.length) return '';
+    return `<div class="bloque-copia">
+      <h3 class="seccion" style="margin:0;font-size:15px">Toda la biblioteca en Markdown</h3>
+      <p class="ayuda">Un .zip con una carpeta por libro: notas, citas, palabras y lo demás en archivos de texto que se leen en Obsidian, Ulysses o cualquier editor, ahora y dentro de veinte años. No sirve para recuperar la app: para eso está la copia de arriba.</p>
+      <label class="interruptor"><input type="checkbox" id="md-fotos" ${ajuste.leer('mdFotos', '1') === '1' ? 'checked' : ''}> Con las fotos de las citas y las portadas</label>
+      <div class="botones"><button type="button" class="boton" data-accion="exportar-markdown">${icono('descargar')} Descargar el .zip</button></div>
+    </div>`;
+  }
+  async function exportarMarkdown() {
+    const fotos = $('#md-fotos') ? $('#md-fotos').checked : true;
+    ajuste.guardar('mdFotos', fotos ? '1' : '0');
+    avisar('Preparando el .zip…');
+    await new Promise(r => setTimeout(r, 30));
+    const zip = crearZip(archivosMarkdown({ fotos }));
+    await entregarArchivo(`Mis Libros en Markdown ${hoyArchivo()}.zip`, zip, 'application/zip');
+  }
+
   // =====================================================================
   //   Botones en «Mi avance»
   // =====================================================================
@@ -442,7 +834,8 @@ const Mas = (() => {
     const mesillaOk = ['Leyendo', 'Quiero leerlo', 'Cajón de sastre'].includes(l.estado);
     return `<div class="fila-campo botones-avance">
       ${mesillaOk ? `<button type="button" class="boton" data-accion="mesilla" data-libro="${l.id}">☾ Modo mesilla</button>` : ''}
-      <button type="button" class="boton plano" data-accion="calendario-lectura">▦ Calendario de lectura</button></div>`;
+      <button type="button" class="boton plano" data-accion="calendario-lectura">▦ Calendario de lectura</button>
+      ${l.estado === 'Leyendo' ? `<button type="button" class="boton plano" data-accion="dictar-siri">«Oye Siri, apunta una cita»</button>` : ''}</div>`;
   }
 
   Object.assign(acciones, {
@@ -450,8 +843,8 @@ const Mas = (() => {
     'editar-coleccion': b => { const c = E.colecciones.find(x => x.id === b.dataset.id); if (c) ventanaNombreColeccion(c); },
     'guardar-nombre-coleccion': b => guardarNombreColeccion(b.dataset.id),
     'borrar-coleccion': async b => {
-      E.colecciones = E.colecciones.filter(x => x.id !== b.dataset.id);
       await BD.borrar('colecciones', b.dataset.id);
+      E.colecciones = E.colecciones.filter(x => x.id !== b.dataset.id);
       cerrarVentana();
       avisar('Colección borrada; los libros siguen igual');
       pintarTodo();
@@ -495,6 +888,16 @@ const Mas = (() => {
       acciones['terminar-sesion']({ dataset: { libro: l.id } });
       setTimeout(() => { const i = $('#fin-valor'); if (i) i.value = v; }, 30);
     },
+    'abrir-papelera': () => ventanaPapelera(),
+    recuperar: b => recuperar(b.dataset.id),
+    'borrar-del-todo': b => borrarDelTodo(b.dataset.id),
+    'pedir-vaciar-papelera': () => { $('#zona-vaciar').innerHTML = `<span class="ayuda">¿Seguro? No se podrá deshacer.</span> <button type="button" class="boton peligro" data-accion="vaciar-papelera">Sí, vaciar</button>`; },
+    'vaciar-papelera': async () => { for (const p of [...(E.papelera || [])]) await sacar(p); pintarPapelera(); avisar('Papelera vacía'); },
+    'dictar-siri': () => ventanaDictado(),
+    escritorio: b => { const l = libroPorId(b.dataset.libro); if (l) abrirEscritorio(l); },
+    'escritorio-cerrar': () => cerrarEscritorio(),
+    'exportar-markdown': () => exportarMarkdown(),
+    'copiar-url-dictado': async b => { try { await navigator.clipboard.writeText(location.origin + location.pathname + '?' + b.dataset.param + '='); avisar('Copiada'); } catch { avisar('No he podido copiarla'); } },
     'fuera-ulysses': async () => {
       const k = E.filtroCitas.fuente;
       const t = tipoFuente(k);
@@ -523,6 +926,8 @@ const Mas = (() => {
     chipsColecciones, botonGuardarColeccion, grupoColecciones, activa,
     seccionConexiones, conexiones, seccionHilo,
     ventanaCalendario, datosDias, termometroLibro, termometroIdiomas, medidaLibro, botonesAvance,
+    bloqueMarkdown, archivosMarkdown, crearZip,
+    purgarPapelera, bloquePapelera, recuperarGrupo, anadirPaginaSiguiente, juntarFotos, aplicarDictadoURL,
   };
 })();
 window.Mas = Mas;

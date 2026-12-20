@@ -484,8 +484,10 @@ const Extras = (() => {
       md.push('', '## Palabras', '');
       const ART = { m: 'der ', f: 'die ', n: 'das ' };
       for (const p of palabras) {
-        const sig = (p.traducciones || []).join(', ') || p.miDefinicion || p.definiciones?.[0]?.texto || '';
+        const def = window.Palabras ? Palabras.defPrincipal(p) : (p.miDefinicion || p.definiciones?.[0]?.texto || '');
+        const sig = [(p.traducciones || []).join(', '), p.acepcion !== undefined || p.miDefinicion ? def : ''].filter(Boolean).join(' — ') || def;
         md.push(`- **${p.idioma === 'de' ? (ART[p.genero] || '') : ''}${p.palabra}** (${p.idioma.toUpperCase()})${sig ? ': ' + sig : ''}${p.frase ? ` *«${p.frase.replace(/\n+/g, ' ')}»*` : ''}`);
+        if (/^https?:/.test(p.imagen?.url || '')) md.push(`  ![${p.palabra}](${p.imagen.url})`);
       }
     }
     if ((l.lecturas || []).length) {

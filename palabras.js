@@ -313,6 +313,214 @@ const Palabras = (() => {
     }
   }
 
+
+
+  // ---------- Imagen de una palabra: Wikipedia, pictogramas de ARASAAC o tu foto ----------
+  let candidatosImagen = [];
+  const WIKI = { de: 'de', en: 'en', es: 'es' };
+  async function pedirJSONSimple(url, ms = 8000) {
+    const c = new AbortController();
+    const t = setTimeout(() => c.abort(), ms);
+    try { const r = await fetch(url, { signal: c.signal }); return r.ok ? await r.json() : null; } catch { return null; } finally { clearTimeout(t); }
+  }
+  async function imagenesWikipedia(texto, lang) {
+    const u = `https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&redirects=1&generator=search&gsrnamespace=0&gsrlimit=8&gsrsearch=${encodeURIComponent(texto)}&prop=pageimages|description&piprop=thumbnail&pithumbsize=480`;
+    const j = await pedirJSONSimple(u);
+    return Object.values(j?.query?.pages || {}).sort((a, b) => a.index - b.index).filter(x => x.thumbnail?.source)
+      .map(x => ({ url: x.thumbnail.source, fuente: 'Wikipedia', titulo: x.title, nota: x.description || '', credito: `Wikipedia (${lang}): ${x.title}`, enlace: `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(x.title.replace(/ /g, '_'))}` }));
+  }
+  async function pictogramasArasaac(texto, lang) {
+    const j = await pedirJSONSimple(`https://api.arasaac.org/api/pictograms/${lang}/search/${encodeURIComponent(texto.toLowerCase())}`);
+    return (Array.isArray(j) ? j : []).slice(0, 6).map(x => ({ url: `https://static.arasaac.org/pictograms/${x._id}/${x._id}_300.png`, fuente: 'ARASAAC', titulo: x.keywords?.[0]?.keyword || texto, nota: 'pictograma', credito: 'Pictograma de ARASAAC (Sergio Palao, Gobierno de Aragón), CC BY-NC-SA', pictograma: true }));
+  }
+  async function buscarImagenes(p) {
+    const trad = (p.traducciones || [])[0];
+    const tareas = [imagenesWikipedia(p.palabra, WIKI[p.idioma] || 'en'), pictogramasArasaac(p.palabra, p.idioma)];
+    if (trad && p.idioma !== 'es') tareas.push(imagenesWikipedia(trad, 'es'), pictogramasArasaac(trad, 'es'));
+    const res = (await Promise.all(tareas.map(t => t.catch(() => [])))).flat();
+    const vistos = new Set();
+    return res.filter(x => !vistos.has(x.url) && vistos.add(x.url)).slice(0, 16);
+  }
+  /** Copia pequeña de la imagen dentro de la palabra: así se ve sin conexión y viaja con la sincronización. */
+  async function imagenLocal(src, pictograma) {
+    try {
+      let bmp;
+      if (src instanceof Blob) bmp = await createImageBitmap(src);
+      else { const r = await fetch(src, { mode: 'cors' }); if (!r.ok) throw 0; bmp = await createImageBitmap(await r.blob()); }
+      const max = 420, k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+      const g = cv.getContext('2d');
+      if (pictograma) { g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); }
+      g.drawImage(bmp, 0, 0, cv.width, cv.height);
+      return cv.toDataURL('image/jpeg', 0.8);
+    } catch { return src instanceof Blob ? null : src; } // si no se puede copiar, se guarda el enlace
+  }
+  function bloqueImagen(p) {
+    const im = p.imagen;
+    return `<div class="etiqueta-campo bloque-imagen" id="bloque-imagen"><span>Imagen</span>
+      ${im?.url ? `<figure class="imagen-palabra"><img src="${esc(im.url)}" alt="" referrerpolicy="no-referrer" onerror="this.closest('figure').classList.add('rota')">
+          <figcaption>${esc(im.credito || '')}</figcaption></figure>
+        <div class="fila-campo"><button type="button" class="boton" data-accion="buscar-imagen" data-id="${p.id}">Cambiar</button>
+          <button type="button" class="boton plano peligro" data-accion="quitar-imagen" data-id="${p.id}">Quitar</button></div>`
+      : `<div class="fila-campo"><button type="button" class="boton" data-accion="buscar-imagen" data-id="${p.id}">${icono('foto')} Buscar imagen</button>
+          <label class="boton plano">${icono('camara')} Mi foto<input type="file" accept="image/*" data-foto-palabra="${p.id}" hidden></label></div>
+        <p class="nota-pequena" style="margin:0">Útil para cosas concretas: objetos, plantas, ropa, gestos. Sale en el repaso junto al significado.</p>`}
+      <div id="candidatos-imagen"></div></div>`;
+  }
+  async function mostrarCandidatos(p) {
+    const z = $('#candidatos-imagen');
+    if (!z) return;
+    z.innerHTML = `<p class="ayuda">${icono('buscar')} Buscando en Wikipedia y en los pictogramas de ARASAAC…</p>`;
+    if (sinConexion()) { z.innerHTML = '<p class="ayuda">Sin conexión: prueba con tu foto.</p>'; return; }
+    candidatosImagen = await buscarImagenes(p);
+    if (!$('#candidatos-imagen')) return;
+    const google = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(p.palabra + (p.traducciones?.[0] ? ' ' + p.traducciones[0] : ''))}`;
+    z.innerHTML = `${candidatosImagen.length ? `<div class="rejilla-imagenes">${candidatosImagen.map((c, i) => `<button type="button" class="candidato-imagen${c.pictograma ? ' picto' : ''}" data-accion="elegir-imagen" data-id="${p.id}" data-i="${i}" title="${esc(c.titulo)}">
+          <img src="${esc(c.url)}" alt="${esc(c.titulo)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.remove()"><span>${esc(c.titulo)}</span></button>`).join('')}</div>` : '<p class="ayuda">No he encontrado imágenes para esta palabra.</p>'}
+      <div class="fila-campo pie-candidatos"><label class="boton plano">${icono('camara')} Mi foto<input type="file" accept="image/*" data-foto-palabra="${p.id}" hidden></label>
+        <a class="boton plano" href="${google}" target="_blank" rel="noopener">Ver en Google Imágenes ${icono('externo')}</a>
+        <span class="espacio"></span><button type="button" class="boton plano" data-accion="cerrar-candidatos">Cancelar</button></div>
+      <p class="nota-pequena">Fotos de Wikipedia; dibujos de ARASAAC (Gobierno de Aragón, CC BY-NC-SA, uso personal).</p>`;
+  }
+  async function ponerImagen(p, im) {
+    p.imagen = im;
+    await guardar(p);
+    const b = $('#bloque-imagen');
+    if (b) b.outerHTML = bloqueImagen(p);
+  }
+  document.addEventListener('change', async e => {
+    const inp = e.target.closest?.('[data-foto-palabra]');
+    if (!inp) return;
+    const p = E.palabras.find(x => x.id === inp.dataset.fotoPalabra);
+    const f = inp.files?.[0];
+    if (!p || !f) return;
+    const url = await imagenLocal(f, false);
+    if (!url) { avisar('No he podido leer la foto'); return; }
+    await ponerImagen(p, { url, fuente: 'foto', credito: 'Tu foto' });
+  });
+
+  // ---------- Glosario de un libro, para imprimir o guardar en PDF ----------
+  const COLOR_ART = { m: '#2f5c9c', f: '#a8342c', n: '#2f7a4c' };
+  const escRe = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function fraseResaltada(frase, palabra) {
+    const t = esc(frase);
+    const raiz = palabra.length > 5 ? palabra.slice(0, palabra.length - 2) : palabra;
+    try { return t.replace(new RegExp(`(${escRe(esc(raiz))}[\\p{L}]*)`, 'iu'), '<u>$1</u>'); } catch { return t; }
+  }
+  function opcionesGlosario() {
+    return {
+      orden: ajuste.leer('glosarioOrden', 'pagina'),
+      frases: ajuste.leer('glosarioFrases', '1') === '1',
+      dic: ajuste.leer('glosarioDic', '0') === '1',
+    };
+  }
+  function glosarioHTML(l, o = opcionesGlosario()) {
+    const ws = palabrasDe(l.id).slice();
+    const idiomas = [...new Set(ws.map(p => p.idioma))];
+    const nombreIdioma = idiomas.length === 1 ? ' en ' + IDIOMAS[idiomas[0]].nombre.toLowerCase() : '';
+    const sinArt = p => p.palabra.toLocaleLowerCase('de');
+    if (o.orden === 'alfa') ws.sort((a, b) => sinArt(a).localeCompare(sinArt(b), 'es'));
+    else ws.sort((a, b) => (a.pagina || 1e9) - (b.pagina || 1e9) || sinArt(a).localeCompare(sinArt(b), 'es'));
+    const entrada = p => {
+      const art = p.idioma === 'de' && ARTICULOS[p.genero] ? `<span class="art" style="color:${COLOR_ART[p.genero]}">${ARTICULOS[p.genero]}</span> ` : '';
+      const pl = p.idioma === 'de' && p.genero ? (p.plural ? `<span class="pl">, ${esc(p.plural)}</span>` : '') : '';
+      const verbo = formasVerbo(p);
+      const trad = (p.traducciones || []).slice(0, 4).join(', ');
+      const elegida = p.acepcion !== undefined || p.miDefinicion ? defPrincipal(p) : '';
+      const dic = o.dic || (!trad && !elegida) ? defsVisibles(p).map(d => d.texto).filter(t => t && t !== elegida).slice(0, o.dic ? 2 : 1) : [];
+      return `<div class="e${p.imagen?.url ? ' con-img' : ''}"><span class="pag">${o.orden === 'alfa' ? '' : (p.pagina || '')}</span><div class="cuerpo">
+        <p class="cab"><b>${art}${esc(p.palabra)}</b>${pl}${o.orden === 'alfa' && p.pagina ? `<span class="pag-d">p. ${p.pagina}</span>` : ''}</p>
+        ${verbo && verbo !== p.palabra ? `<p class="verbo">${esc(verbo.split(' · ').slice(1).join(' · '))}</p>` : ''}
+        ${trad ? `<p class="tr">${esc(trad)}</p>` : ''}
+        ${elegida ? `<p class="mio">${esc(elegida)}</p>` : ''}
+        ${dic.map(d => `<p class="dic">${esc(d)}</p>`).join('')}
+        ${o.frases && p.frase ? `<p class="fr">«${fraseResaltada(p.frase, p.palabra)}»</p>` : ''}
+        ${p.nota ? `<p class="nota">${esc(p.nota)}</p>` : ''}
+      </div>${p.imagen?.url ? `<img class="mini" src="${esc(p.imagen.url)}" alt="">` : ''}</div>`;
+    };
+    let cuerpo = '';
+    if (o.orden === 'alfa') {
+      let letra = '';
+      for (const p of ws) {
+        const L = sinArt(p).normalize('NFD').charAt(0).toUpperCase();
+        if (L !== letra) { cuerpo += `<h2 class="letra">${esc(L)}</h2>`; letra = L; }
+        cuerpo += entrada(p);
+      }
+    } else {
+      const conPag = ws.filter(p => p.pagina), sinPag = ws.filter(p => !p.pagina);
+      cuerpo = conPag.map(entrada).join('') + (sinPag.length ? `<h2 class="letra">Sin página</h2>${sinPag.map(entrada).join('')}` : '');
+    }
+    const fecha = new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
+    return `<!DOCTYPE html><html lang="${idiomas.length === 1 ? idiomas[0] : 'es'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glosario · ${esc(l.titulo)}</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px 22px 40px; color: #1d1d1b; background: #fff; font: 10.5pt/1.42 "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif; -webkit-text-size-adjust: 100%; }
+  header { max-width: 72ch; margin-bottom: 18px; padding-bottom: 12px; border-bottom: 0.6pt solid #b9b4a8; }
+  h1 { font-size: 22pt; line-height: 1.1; font-weight: 600; margin: 0 0 4px; font-style: italic; }
+  .sub { margin: 0; color: #5c5a55; font-size: 10.5pt; }
+  .lista { column-count: 2; column-gap: 9mm; column-rule: 0.4pt solid #ddd8cc; }
+  @media (max-width: 620px) { .lista { column-count: 1; } body { padding: 20px 16px 32px; } }
+  .e { display: grid; grid-template-columns: 2.6em 1fr; gap: 0 .5em; break-inside: avoid; padding: 5px 0 6px; }
+  .e.con-img { grid-template-columns: 2.6em 1fr 3.6em; }
+  .e .mini { width: 3.6em; height: 3.6em; object-fit: cover; border-radius: 3pt; }
+  .pag { color: #8a857a; font-size: 9pt; text-align: right; padding-top: 1.5pt; font-variant-numeric: tabular-nums; }
+  .cuerpo p { margin: 0; }
+  .cab b { font-size: 11.5pt; font-weight: 600; }
+  .pl, .pag-d { color: #6b675f; font-size: 9.5pt; }
+  .pag-d { float: right; }
+  .verbo { color: #5c5a55; font-size: 9.5pt; }
+  .tr { font-style: italic; }
+  .mio { border-left: 2pt solid #e2b23a; padding-left: 5pt; margin-top: 1pt !important; }
+  .dic { color: #45433f; font-size: 9.5pt; }
+  .fr { color: #5c5a55; font-size: 9.5pt; margin-top: 2pt !important; }
+  .fr u { text-decoration: none; font-weight: 600; color: #1d1d1b; }
+  .nota { color: #6b675f; font-size: 9pt; }
+  .nota::before { content: "✎ "; }
+  h2.letra { column-span: none; break-after: avoid; font-size: 12pt; font-weight: 600; margin: 10px 0 2px; color: #8a6a1c; }
+  footer { margin-top: 22px; color: #9a958a; font-size: 8.5pt; }
+  @media print { body { padding: 0; } }
+</style></head><body>
+<header><h1>${esc(l.titulo)}</h1><p class="sub">${[l.autores, `${ws.length === 1 ? 'Una palabra' : ws.length + ' palabras'}${nombreIdioma}`, o.orden === 'alfa' ? 'por orden alfabético' : 'por página'].filter(Boolean).map(esc).join(' · ')}</p></header>
+<main class="lista">${cuerpo}</main>
+<footer>Glosario de Mis Libros · ${fecha}</footer>
+</body></html>`;
+  }
+  function nombreArchivoGlosario(l) {
+    return 'Glosario - ' + String(l.titulo).replace(/[\\/:*?"<>|]+/g, '').slice(0, 60).trim() + '.html';
+  }
+  function ventanaGlosario(libroId) {
+    const l = libroPorId(libroId);
+    if (!l) return;
+    const n = palabrasDe(l.id).length;
+    if (!n) { avisar('Este libro aún no tiene palabras'); return; }
+    const o = opcionesGlosario();
+    abrirVentana({
+      titulo: 'Glosario',
+      ancha: true,
+      cuerpo: `<p class="ayuda" style="margin-top:0">Las ${n === 1 ? 'palabra' : n + ' palabras'} de «${esc(tituloVisible(l))}» en una hoja para imprimir, guardar en PDF o dejar dentro del libro.</p>
+        <div class="opciones-glosario">
+          <div class="segmentos" role="group" aria-label="Orden">
+            <button type="button" data-accion="glosario-orden" data-valor="pagina" aria-pressed="${o.orden !== 'alfa'}">Por página</button>
+            <button type="button" data-accion="glosario-orden" data-valor="alfa" aria-pressed="${o.orden === 'alfa'}">De la A a la Z</button>
+          </div>
+          <label class="interruptor"><input type="checkbox" id="glosario-frases" ${o.frases ? 'checked' : ''}> Frases del libro</label>
+          <label class="interruptor"><input type="checkbox" id="glosario-dic" ${o.dic ? 'checked' : ''}> Definiciones del diccionario</label>
+        </div>
+        <iframe class="vista-glosario" id="vista-glosario" title="Vista previa del glosario"></iframe>`,
+      pie: `<button type="button" class="boton" data-accion="glosario-compartir" data-libro="${l.id}">${icono('compartir')} Guardar o enviar</button>
+        <span class="espacio"></span>
+        <button type="button" class="boton principal" data-accion="glosario-imprimir">${icono('imprimir')} Imprimir o PDF</button>`,
+    });
+    const pintar = () => { const f = $('#vista-glosario'); if (f) f.srcdoc = glosarioHTML(l); };
+    $('#glosario-frases').addEventListener('change', e => { ajuste.guardar('glosarioFrases', e.target.checked ? '1' : '0'); pintar(); });
+    $('#glosario-dic').addEventListener('change', e => { ajuste.guardar('glosarioDic', e.target.checked ? '1' : '0'); pintar(); });
+    ventanaGlosario.pintar = pintar;
+    pintar();
+  }
+
   // ---------- Trozos de pantalla ----------
   const ARTICULOS = { m: 'der', f: 'die', n: 'das' };
   const articulo = p => (p.idioma === 'de' && ARTICULOS[p.genero] ? `<span class="art art-${p.genero}">${ARTICULOS[p.genero]}</span> ` : '');
@@ -356,7 +564,47 @@ const Palabras = (() => {
   const botonHablar = (texto, idioma) => puedeHablar()
     ? `<button type="button" class="boton icono-solo plano" data-accion="hablar" data-texto="${esc(texto)}" data-idioma="${idioma}" aria-label="Escuchar">${icono('altavoz')}</button>` : '';
   /** La definición que se enseña: la tuya si la has escrito; si no, la primera del diccionario. */
-  const defPrincipal = p => (p.miDefinicion || '').trim() || p.definiciones?.[0]?.texto || '';
+  /** Definiciones del diccionario que no has ocultado, con su posición original. */
+  const defsVisibles = p => (p.definiciones || []).map((d, i) => ({ ...d, i })).filter(d => !(p.ocultas || []).includes(d.i));
+  /** La acepción de tu libro: la que marcaste, si no tu definición, si no la primera del diccionario. */
+  function defPrincipal(p) {
+    const mia = (p.miDefinicion || '').trim();
+    if (p.acepcion === 'mia' && mia) return mia;
+    if (Number.isInteger(p.acepcion) && p.definiciones?.[p.acepcion]?.texto) return p.definiciones[p.acepcion].texto;
+    return mia || defsVisibles(p)[0]?.texto || '';
+  }
+  /** Otra definición para acompañar a la principal en la tarjeta de repaso. */
+  const defSegunda = p => { const pr = defPrincipal(p); return [(p.miDefinicion || '').trim(), ...defsVisibles(p).map(d => d.texto)].find(t => t && t !== pr) || ''; };
+  /** Lista de definiciones en la que tocas la de tu libro, ocultas las que sobran y escribes la tuya. */
+  function listaDefiniciones(p, { idTexto, palabraId = '' }) {
+    const defs = (p.definiciones || []).slice(0, 10);
+    const ocultas = p.ocultas || [];
+    const mia = (p.miDefinicion || '').trim();
+    const sel = p.acepcion === 'mia' ? 'mia' : Number.isInteger(p.acepcion) ? p.acepcion : null;
+    const hayOcultas = defs.some((_, i) => ocultas.includes(i));
+    const li = (d, i) => {
+      const oculta = ocultas.includes(i);
+      return `<li class="${oculta ? 'oculta' : ''}${sel === i ? ' elegida' : ''}" data-i="${i}">
+        <button type="button" class="def-elegir" data-accion="elegir-acepcion" data-i="${i}" aria-pressed="${sel === i}">${d.tipo ? `<i>${esc(d.tipo)}</i> ` : ''}${esc(d.texto)}${d.ejemplo ? `<small>${esc(d.ejemplo)}</small>` : ''}</button>
+        <button type="button" class="def-ocultar" data-accion="ocultar-acepcion" data-i="${i}" aria-label="${oculta ? 'Volver a mostrar' : 'Ocultar esta definición'}" title="${oculta ? 'Volver a mostrar' : 'Ocultar'}">${oculta ? '↺' : '×'}</button></li>`;
+    };
+    const liMia = mia || !defs.length
+      ? `<li class="def-propia-li${sel === 'mia' ? ' elegida' : ''}" data-i="mia">
+          ${defs.length ? `<button type="button" class="def-marca" data-accion="elegir-acepcion" data-i="mia" aria-pressed="${sel === 'mia'}" aria-label="Esta es la de mi libro"></button>` : ''}
+          <textarea class="campo" id="${idTexto}" rows="2" placeholder="${defs.length ? 'Tu definición: el sentido que tiene en tu libro' : 'Con tus palabras, o la que hayas encontrado en otro diccionario'}">${esc(mia)}</textarea></li>`
+      : `<li class="def-nueva"><button type="button" class="def-escribir" data-accion="escribir-definicion" data-id-texto="${idTexto}">${icono('mas')} Escribir mi definición</button></li>`;
+    return `<ol class="definiciones elegibles" data-palabra="${esc(palabraId)}">${defs.map(li).join('')}${liMia}</ol>
+      <div class="pie-definiciones">${defs.length > 1 || mia ? `<span class="nota-pequena">Toca la que corresponde a tu libro: es la que sale en el repaso.</span>` : ''}
+        ${hayOcultas ? `<button type="button" class="boton plano" data-accion="ver-ocultas">Ver ocultas</button>` : ''}</div>`;
+  }
+  /** Lee de la pantalla lo elegido (para una palabra que aún no está guardada). */
+  function leerEleccion(ol) {
+    if (!ol) return {};
+    const elegida = ol.querySelector('li.elegida');
+    const ocultas = [...ol.querySelectorAll('li.oculta')].map(li => +li.dataset.i);
+    const i = elegida?.dataset.i;
+    return { acepcion: i === 'mia' ? 'mia' : i != null ? +i : undefined, ocultas };
+  }
   function resumenSignificado(p) {
     if (p.traducciones?.length) return p.traducciones.slice(0, 3).join(', ');
     return defPrincipal(p) || (p.pendiente ? 'Se completará al volver la conexión' : 'Sin traducción');
@@ -390,6 +638,7 @@ const Palabras = (() => {
       <div class="fila-campo" style="flex-wrap:wrap">
         <button type="button" class="boton principal" data-accion="buscar-palabra" data-libro="${l.id}">${icono('buscar')} Buscar una palabra</button>
         ${lista.length ? `<button type="button" class="boton" data-accion="repasar" data-libro="${l.id}">${icono('tarjetas')} Repasar${toca ? ` (${toca})` : ''}</button>` : ''}
+        ${lista.length ? `<button type="button" class="boton plano" data-accion="glosario" data-libro="${l.id}">Glosario para imprimir</button>` : ''}
       </div>
       ${window.Mas ? Mas.termometroLibro(l) : ''}
       <p class="ayuda">En español, inglés o alemán. Cada palabra que guardes se convierte en una tarjeta para repasar.</p>
@@ -412,7 +661,8 @@ const Palabras = (() => {
       <div id="banda-repaso"></div>
       ${window.Mas && !filtro.texto ? Mas.termometroIdiomas(filtro.idioma, filtro.libro) : ''}
       <div class="fila-campo" style="flex-wrap:wrap"><button type="button" class="boton" data-accion="buscar-palabra" data-libro="${esc(filtro.libro)}">${icono('mas')} Buscar una palabra</button>
-        ${E.palabras.length ? `<button type="button" class="boton" data-accion="abrir-exportar">${icono('descargar')} Llevar a Anki o Quizlet</button>` : ''}</div>
+        ${E.palabras.length ? `<button type="button" class="boton" data-accion="abrir-exportar">${icono('descargar')} Llevar a Anki o Quizlet</button>` : ''}
+        ${filtro.libro && palabrasDe(filtro.libro).length ? `<button type="button" class="boton plano" data-accion="glosario" data-libro="${esc(filtro.libro)}">Glosario para imprimir</button>` : ''}</div>
       <p class="contador" id="contador-palabras"></p>
       <div class="lista" id="lista-palabras"></div>`;
     pintarLista();
@@ -503,7 +753,8 @@ const Palabras = (() => {
         ${lineaPlural(r) ? `<p class="ayuda" style="margin:0">${lineaPlural(r)}</p>` : ''}
         ${r.traducciones.length ? `<p class="traduccion">${esc(r.traducciones.join(', '))}</p>` : ''}
         ${r.verbo ? `<p class="formas-verbo">${esc(formasVerbo(r))}</p>${tablaVerbo(r)}` : ''}
-        ${r.definiciones.length ? `<ol class="definiciones">${r.definiciones.slice(0, 4).map(d => `<li>${d.tipo ? `<i>${esc(d.tipo)}</i> ` : ''}${esc(d.texto)}${d.ejemplo ? `<small>${esc(d.ejemplo)}</small>` : ''}</li>`).join('')}</ol>` : ''}
+        ${r.definiciones.length ? (ya ? `<ol class="definiciones">${r.definiciones.slice(0, 4).map(d => `<li>${d.tipo ? `<i>${esc(d.tipo)}</i> ` : ''}${esc(d.texto)}${d.ejemplo ? `<small>${esc(d.ejemplo)}</small>` : ''}</li>`).join('')}</ol>` : listaDefiniciones(r, { idTexto: 'definicion-manual' })) : ''}
+        ${!r.definiciones.length && r.traducciones.length && !ya ? `<ol class="definiciones elegibles"><li class="def-nueva"><button type="button" class="def-escribir" data-accion="escribir-definicion" data-id-texto="definicion-manual">${icono('mas')} Escribir mi definición</button></li></ol>` : ''}
         ${r.definicionesEnIngles ? '<p class="nota-pequena">Definiciones en inglés (no la he encontrado en el diccionario en español).</p>' : (r.idioma !== 'es' && r.definiciones.length ? '<p class="nota-pequena">Definiciones en inglés, de Wiktionary.</p>' : '')}
         ${r.idioma === 'es' ? `<p class="nota-pequena">${r.fuente === 'RAE' ? 'Definiciones del Diccionario de la lengua española (RAE). ' : r.fuente === 'Wiktionary' ? 'Definiciones de Wiktionary (no la he encontrado en la RAE). ' : ''}${enlaceRAE(r.palabra)}</p>` : ''}
       </div>`;
@@ -549,9 +800,8 @@ const Palabras = (() => {
         ${p.pendiente ? `<div class="consejo">${icono('nube')}<p>Guardada sin conexión: buscaré su significado cuando vuelva la cobertura.</p></div>` : ''}
         ${p.idioma === 'es' && !(p.traducciones || []).length ? '' : `<label class="etiqueta-campo">${p.idioma === 'es' ? 'Significado corto' : 'Traducción (separa varias con comas)'}
           <input class="campo" id="p-traduccion" value="${esc((p.traducciones || []).join(', '))}" placeholder="${p.idioma === 'es' ? 'Opcional' : 'Escribe la traducción'}"></label>`}
-        ${p.definiciones?.length ? `<ol class="definiciones">${p.definiciones.slice(0, 4).map(d => `<li>${d.tipo ? `<i>${esc(d.tipo)}</i> ` : ''}${esc(d.texto)}${d.ejemplo ? `<small>${esc(d.ejemplo)}</small>` : ''}</li>`).join('')}</ol>` : ''}
-        <label class="etiqueta-campo"><span>Mi definición <span class="nota-pequena">(${p.definiciones?.length ? 'si la escribes, sale en la tarjeta en vez de la del diccionario' : 'opcional; sale en la tarjeta'})</span></span>
-          <textarea class="campo" id="p-definicion" rows="2" placeholder="Con tus palabras, o la que hayas encontrado en otro diccionario">${esc(p.miDefinicion || '')}</textarea></label>
+        <div class="etiqueta-campo"><span>Definiciones</span>${listaDefiniciones(p, { idTexto: 'p-definicion', palabraId: p.id })}</div>
+        ${bloqueImagen(p)}
         ${p.idioma === 'es' ? `<p class="nota-pequena" style="margin:0">${p.fuente === 'RAE' ? 'Definiciones de la RAE. ' : ''}${enlaceRAE(p.palabra)}</p>` : ''}
         ${p.idioma === 'de' && !p.verbo ? camposGenero('p', p.genero || '', p.plural || '') : ''}
         <label class="etiqueta-campo">Frase del libro<textarea class="campo" id="p-frase" rows="2">${esc(p.frase)}</textarea></label>
@@ -571,8 +821,11 @@ const Palabras = (() => {
       p.frase = $('#p-frase').value;
       p.nota = $('#p-nota').value;
       p.pagina = parseInt($('#p-pagina').value, 10) || 0;
-      const def = $('#p-definicion').value.trim();
-      if (def) p.miDefinicion = def; else delete p.miDefinicion;
+      if ($('#p-definicion')) {
+        const def = $('#p-definicion').value.trim();
+        if (def) { if (!p.miDefinicion && p.acepcion === undefined && p.definiciones?.length) p.acepcion = 'mia'; p.miDefinicion = def; }
+        else { delete p.miDefinicion; if (p.acepcion === 'mia') delete p.acepcion; }
+      }
       if ($('#p-genero')) {
         p.genero = $('#p-genero').value;
         p.plural = $('#p-plural').value.trim();
@@ -746,9 +999,10 @@ const Palabras = (() => {
     let anotadas = 0;
 
     const significadoHTML = p => `
+      ${p.imagen?.url ? `<img class="imagen-tarjeta" src="${esc(p.imagen.url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
       <span class="traduccion">${esc(resumenSignificado(p))}</span>
       ${(() => {
-        const extra = p.traducciones?.length ? defPrincipal(p) : (p.miDefinicion ? p.definiciones?.[0]?.texto : p.definiciones?.[1]?.texto);
+        const extra = p.traducciones?.length ? defPrincipal(p) : defSegunda(p);
         return extra ? `<span class="def-tarjeta">${esc(extra)}</span>` : '';
       })()}`;
     const palabraHTML = (p, conArticulo) => `<b class="palabra-tarjeta">${conArticulo ? articulo(p) : ''}${esc(p.palabra)}</b>
@@ -1033,8 +1287,12 @@ const Palabras = (() => {
       if (manual) r.traducciones = manual.split(',').map(t => t.trim()).filter(Boolean);
       const defManual = $('#definicion-manual')?.value.trim();
       if (defManual) r.miDefinicion = defManual;
+      const eleccion = leerEleccion($('#resultado-palabra .definiciones.elegibles'));
       if ($('#manual-genero')) { r.genero = $('#manual-genero').value; r.plural = $('#manual-plural').value.trim(); }
       const p = nuevaPalabra(r, libroId, $('#frase-palabra')?.value.trim(), parseInt($('#pagina-palabra')?.value, 10) || 0);
+      if (eleccion.acepcion !== undefined && (eleccion.acepcion !== 'mia' || p.miDefinicion)) p.acepcion = eleccion.acepcion;
+      else if (p.miDefinicion && p.definiciones?.length) p.acepcion = 'mia';
+      if (eleccion.ocultas?.length) p.ocultas = eleccion.ocultas;
       E.palabras.push(p);
       await guardar(p);
       const lp = libroPorId(libroId);
@@ -1053,6 +1311,93 @@ const Palabras = (() => {
       ultimoResultado = null;
     },
     'ver-palabra': b => ventanaPalabra(b.dataset.id),
+    'buscar-imagen': b => { const p = E.palabras.find(x => x.id === b.dataset.id); if (p) mostrarCandidatos(p); },
+    'cerrar-candidatos': () => { const z = $('#candidatos-imagen'); if (z) z.innerHTML = ''; },
+    'elegir-imagen': async b => {
+      const p = E.palabras.find(x => x.id === b.dataset.id);
+      const c = candidatosImagen[+b.dataset.i];
+      if (!p || !c) return;
+      b.classList.add('cargando');
+      const url = await imagenLocal(c.url, c.pictograma);
+      await ponerImagen(p, { url, fuente: c.fuente, credito: c.credito, ...(c.enlace ? { enlace: c.enlace } : {}) });
+    },
+    'quitar-imagen': async b => { const p = E.palabras.find(x => x.id === b.dataset.id); if (p) { delete p.imagen; await guardar(p); $('#bloque-imagen').outerHTML = bloqueImagen(p); } },
+    'elegir-acepcion': b => {
+      const ol = b.closest('.definiciones');
+      const li = b.closest('li');
+      const ya = li.classList.contains('elegida');
+      ol.querySelectorAll('li').forEach(x => { x.classList.remove('elegida'); x.querySelector('[data-accion="elegir-acepcion"]')?.setAttribute('aria-pressed', 'false'); });
+      if (!ya) { li.classList.add('elegida'); b.setAttribute('aria-pressed', 'true'); }
+      const p = ol.dataset.palabra && E.palabras.find(x => x.id === ol.dataset.palabra);
+      if (p) {
+        const i = li.dataset.i;
+        if (ya) delete p.acepcion; else p.acepcion = i === 'mia' ? 'mia' : +i;
+        guardar(p);
+      }
+    },
+    'ocultar-acepcion': b => {
+      const ol = b.closest('.definiciones');
+      const li = b.closest('li');
+      const oculta = !li.classList.contains('oculta');
+      li.classList.toggle('oculta', oculta);
+      b.textContent = oculta ? '↺' : '×';
+      b.setAttribute('aria-label', oculta ? 'Volver a mostrar' : 'Ocultar esta definición');
+      if (oculta && li.classList.contains('elegida')) { li.classList.remove('elegida'); li.querySelector('.def-elegir')?.setAttribute('aria-pressed', 'false'); }
+      const pie = ol.nextElementSibling;
+      if (pie && !pie.querySelector('[data-accion="ver-ocultas"]') && oculta) pie.insertAdjacentHTML('beforeend', '<button type="button" class="boton plano" data-accion="ver-ocultas">Ver ocultas</button>');
+      const p = ol.dataset.palabra && E.palabras.find(x => x.id === ol.dataset.palabra);
+      if (p) {
+        const i = +li.dataset.i;
+        p.ocultas = oculta ? [...new Set([...(p.ocultas || []), i])] : (p.ocultas || []).filter(x => x !== i);
+        if (!p.ocultas.length) delete p.ocultas;
+        if (oculta && p.acepcion === i) delete p.acepcion;
+        guardar(p);
+      }
+    },
+    'ver-ocultas': b => {
+      const ol = b.closest('.pie-definiciones')?.previousElementSibling;
+      if (!ol) return;
+      const ver = !ol.classList.contains('ver-ocultas');
+      ol.classList.toggle('ver-ocultas', ver);
+      b.textContent = ver ? 'Esconder ocultas' : 'Ver ocultas';
+    },
+    'escribir-definicion': b => {
+      const li = b.closest('li');
+      const ol = b.closest('.definiciones');
+      const id = b.dataset.idTexto;
+      const hayDefs = !!ol.querySelector('li[data-i]:not([data-i="mia"])');
+      li.className = 'def-propia-li';
+      li.dataset.i = 'mia';
+      li.innerHTML = `${hayDefs ? '<button type="button" class="def-marca" data-accion="elegir-acepcion" data-i="mia" aria-pressed="false" aria-label="Esta es la de mi libro"></button>' : ''}<textarea class="campo" id="${id}" rows="2" placeholder="Tu definición: el sentido que tiene en tu libro"></textarea>`;
+      const ta = li.querySelector('textarea');
+      // al escribir la tuya, pasa a ser la elegida si no habías elegido otra
+      ta.addEventListener('input', () => {
+        if (hayDefs && ta.value.trim() && !ol.querySelector('li.elegida')) li.querySelector('.def-marca')?.click();
+      }, { once: false });
+      if (id === 'p-definicion') {
+        const p = E.palabras.find(x => x.id === ol.dataset.palabra);
+        ta.addEventListener('input', () => {
+          const def = ta.value.trim();
+          if (def) p.miDefinicion = def; else { delete p.miDefinicion; if (p.acepcion === 'mia') delete p.acepcion; }
+          guardar(p);
+        });
+      }
+      ta.focus();
+    },
+    glosario: b => ventanaGlosario(b.dataset.libro),
+    'glosario-orden': b => {
+      ajuste.guardar('glosarioOrden', b.dataset.valor);
+      $$('[data-accion="glosario-orden"]').forEach(x => x.setAttribute('aria-pressed', x === b));
+      ventanaGlosario.pintar?.();
+    },
+    'glosario-imprimir': () => {
+      const f = $('#vista-glosario');
+      try { f.contentWindow.focus(); f.contentWindow.print(); } catch { avisar('Este navegador no deja imprimir desde aquí: usa «Guardar o enviar» y luego Imprimir'); }
+    },
+    'glosario-compartir': async b => {
+      const l = libroPorId(b.dataset.libro);
+      if (l) await entregarArchivo(nombreArchivoGlosario(l), glosarioHTML(l), 'text/html');
+    },
     hablar: b => hablar(b.dataset.texto, b.dataset.idioma),
     repasar: b => ventanaOpcionesRepaso(b.dataset.libro || '', b.dataset.idioma || ''),
     'opcion-repaso': b => {
@@ -1084,8 +1429,8 @@ const Palabras = (() => {
       $('#zona-borrar-palabra').innerHTML = `<button type="button" class="boton peligro" data-accion="borrar-palabra" data-id="${b.dataset.id}">Sí, borrar</button>`;
     },
     'borrar-palabra': async b => {
-      E.palabras = E.palabras.filter(p => p.id !== b.dataset.id);
       await BD.borrar('palabras', b.dataset.id);
+      E.palabras = E.palabras.filter(p => p.id !== b.dataset.id);
       cerrarVentana();
       avisar('Palabra borrada');
     },
@@ -1097,7 +1442,7 @@ const Palabras = (() => {
       const r = await buscar(p.palabra, p.idioma);
       if (r.sinRed) { avisar('Sin conexión'); b.disabled = false; b.textContent = 'Buscar otra vez'; return; }
       if (r.traducciones.length) p.traducciones = r.traducciones;
-      if (r.definiciones.length) { p.definiciones = r.definiciones; p.definicionesEnIngles = r.definicionesEnIngles; if (r.fuente) p.fuente = r.fuente; }
+      if (r.definiciones.length) { p.definiciones = r.definiciones; p.definicionesEnIngles = r.definicionesEnIngles; if (r.fuente) p.fuente = r.fuente; if (Number.isInteger(p.acepcion)) delete p.acepcion; delete p.ocultas; }
       if (r.idioma === 'de' && r.generoBuscado) {
         if (r.genero || !p.genero) Object.assign(p, { genero: r.genero, plural: r.plural }); // no se borra el género que pusiste tú
         Object.assign(p, { generoBuscado: true, gram2: true });
@@ -1141,6 +1486,6 @@ const Palabras = (() => {
   setTimeout(() => { completarPendientes(); completarGeneros(); }, 3000);
   if (puedeHablar()) speechSynthesis.getVoices(); // carga las voces
 
-  return { buscarDesdeCita, ventanaBuscar, pintarColumna, seccionFicha, csvAnki, txtAnki, textoQuizlet, buscar, definicionesWikitext, limpiarWiki, calificar, comprobar, INTERVALOS };
+  return { defPrincipal, buscarDesdeCita, ventanaBuscar, glosarioHTML, ventanaGlosario, pintarColumna, seccionFicha, csvAnki, txtAnki, textoQuizlet, buscar, definicionesWikitext, limpiarWiki, calificar, comprobar, INTERVALOS };
 })();
 window.Palabras = Palabras;

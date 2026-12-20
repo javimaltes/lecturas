@@ -254,3 +254,34 @@ Hay un archivo nuevo, mas.js: súbelo junto con los demás.
 · Calendario de lectura: en «Mi avance» de un libro (y en la barra lateral del iPad). Cada día con la portada de lo que leíste; tócalo para ver páginas, minutos, citas y palabras. Desliza para cambiar de mes.
 · Termómetro de idioma: en Palabras y en la sección Palabras de cada libro: cada cuántas páginas buscas una palabra, al principio y últimamente.
 · Modo mesilla: en «Mi avance». Pantalla negra con letra ámbar, cronómetro, página con ▲▼ y botones Cita y Palabra. «Termino» guarda la sesión. La pantalla no se apaga mientras está abierto (en iPhone con iOS 16.4 o posterior).
+
+— Diciembre (10, tarde): papelera, citas de dos páginas y dictado
+· Papelera: lo que borras (libros con sus citas, citas, palabras, colecciones) se guarda 30 días. Justo al borrar sale «Deshacer» en el aviso. Para verla: icono de guardar (Copia y ajustes) → Papelera. Al recuperar algo vuelve también a tus otros dispositivos. La papelera es de cada dispositivo.
+· Cita que sigue en otra página: en una cita con foto, «Sigue en otra página». La foto nueva se junta debajo de la primera, la cita pasa a «pp. 41–42» y se abre para marcar las líneas de las dos páginas.
+· Dictar a Siri: en «Mi avance» de un libro que estás leyendo, «Oye Siri, apunta una cita». Explica cómo crear dos atajos (cita y nota). La cita va al libro con sesión abierta o al último que tocaste, en la página por la que vas. Igual que «Voy por…»: en el iPhone abre Safari, así que la sincronización debe estar activa también en Safari.
+
+— Diciembre (13): tu propio significado en las palabras
+· Al buscar una palabra que sí está en el diccionario, debajo del resultado hay «＋ Añadir un significado que no aparece»: escribe el sentido que tiene en tu libro. Se guarda con la tarjeta.
+· En la tarjeta de una palabra ya guardada, el campo «Tu significado» sirve para lo mismo.
+· En el repaso sale debajo de la traducción (o el primero, si la palabra no tiene traducción).
+
+— Diciembre (13): glosario de un libro
+· En la sección Palabras de la ficha de un libro (y en la pestaña Palabras cuando filtras por un libro): «Glosario para imprimir».
+· Una hoja con todas las palabras del libro: página, artículo en color (der/die/das), plural, formas del verbo, traducción, tu significado, la frase del libro con la palabra en negrita y tu nota.
+· Por página o de la A a la Z; con o sin frases y definiciones del diccionario. «Imprimir o PDF» abre la impresión (en el iPhone: Imprimir → pellizca la vista previa para sacar el PDF). «Guardar o enviar» lo manda como archivo.
+
+— Diciembre (13, tarde): escribir a pantalla completa y biblioteca en Markdown
+· En la ficha de un libro, «Mis notas» → «⤢ Pantalla completa»: una página limpia, letra grande, la línea en la que escribes siempre a media altura y el número de palabras. Se guarda sola mientras escribes. «Hecho», Esc o ⌘+Intro para salir.
+· Copia y ajustes → «Toda la biblioteca en Markdown» → «Descargar el .zip»: una carpeta por libro con su .md (datos arriba, notas, capítulos, notas por página, citas con su hilo, personajes, Me sugiere y palabras), la portada y las fotos de las citas si quieres, más un Índice.md por estados, las citas de fuera de los libros y las palabras sin libro. Se abre tal cual como bóveda de Obsidian.
+
+— Diciembre (20): la acepción de tu libro
+· Las definiciones del diccionario salen numeradas. Toca la que corresponde a tu libro: queda marcada en amarillo y es la que sale en el repaso, en la lista, en el glosario y en el Markdown. Tócala otra vez para desmarcarla.
+· La × de cada definición la oculta (no se borra): «Ver ocultas» las enseña y ↺ la vuelve a mostrar.
+· Al final de la lista, «＋ Escribir mi definición». Entra en la lista como una más, con su círculo para marcarla como la buena. Si no habías elegido ninguna, al escribirla pasa a ser la elegida.
+· Funciona igual al buscar la palabra (antes de guardarla) y en la tarjeta de una palabra guardada. Lo que habías escrito en «Tu significado» sigue ahí, como tu definición.
+
+— Diciembre (20): imagen de una palabra
+· En la tarjeta de una palabra, «Imagen» → «Buscar imagen»: busca en Wikipedia (en el idioma de la palabra y con la traducción en español) y en los pictogramas de ARASAAC. Toca la que te sirva. También «Mi foto» (cámara o fototeca) y «Ver en Google Imágenes».
+· Se guarda una copia pequeña dentro de la palabra: se ve sin conexión y llega a tus otros dispositivos.
+· En el repaso sale al girar la tarjeta, junto al significado (no antes, para no dar la pista). También en el glosario y en el Markdown.
+· Los pictogramas de ARASAAC son del Gobierno de Aragón (Sergio Palao), con licencia CC BY-NC-SA: para uso personal.

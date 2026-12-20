@@ -922,6 +922,82 @@ body.con-mesilla { overflow: hidden; }
 .mesilla-botones button { height: 76px; border-radius: 18px; border: 1px solid rgb(184 149 90 / .35); background: rgb(184 149 90 / .08); font-size: 20px; }
 .mesilla-fin { width: 100%; max-width: 420px; height: 54px; border-radius: 14px; border: 0; background: rgb(184 149 90 / .22); font-size: 17px; font-weight: 600; }
 .mesilla-nota { margin: 0; font-size: 12px; opacity: .4; text-align: center; }
+
+/* Papelera y «Deshacer» */
+.aviso-flotante .deshacer { margin-left: 14px; border: 0; background: transparent; color: inherit; text-decoration: underline; text-underline-offset: 3px; font-weight: 700; font-size: inherit; padding: 2px 0; }
+.fila-papelera { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--linea); }
+.icono-papelera { width: 36px; flex: none; display: grid; place-items: center; font-size: 20px; color: var(--tinta-2); font-family: var(--f-titulo); }
+.icono-papelera .portada { width: 34px; height: 50px; }
+.texto-papelera { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.texto-papelera b { font-weight: 500; font-size: 15px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.texto-papelera small { color: var(--tinta-3); font-size: 12.5px; }
+.botones-papelera { display: flex; gap: 4px; align-items: center; flex: none; }
+.titulo-pasos { font-size: 15px; margin: 14px 0 6px; }
+
+/* Significado propio de una palabra */
+.def-propia { border-left: 3px solid var(--amarillo); padding: 2px 0 2px 12px; }
+.def-propia summary { cursor: pointer; color: var(--acento); font-weight: 600; font-size: 15px; list-style: none; display: flex; align-items: center; gap: 6px; padding: 6px 0; }
+.def-propia summary::-webkit-details-marker { display: none; }
+.def-propia summary .icono { width: 16px; height: 16px; }
+.def-propia[open] summary { margin-bottom: 6px; }
+.def-propia .nota-pequena { margin: 6px 0 0; }
+.def-mia textarea { border-left: 3px solid var(--amarillo); }
+
+/* Glosario */
+.opciones-glosario { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-bottom: 12px; }
+.opciones-glosario .segmentos { max-width: 300px; flex: 1 1 260px; }
+.vista-glosario { width: 100%; height: min(62vh, 640px); border: 1px solid var(--linea); border-radius: 10px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .06); }
+
+/* Escribir a pantalla completa */
+.boton-escritorio { font-size: 13.5px; min-height: 30px; padding: 0 6px; text-transform: none; letter-spacing: 0; font-weight: 500; }
+.escritorio { position: fixed; inset: 0; z-index: 46; background: var(--hoja); display: flex; flex-direction: column; }
+body.con-escritorio { overflow: hidden; }
+.escritorio-barra { display: flex; align-items: center; gap: 12px; padding: calc(10px + env(safe-area-inset-top, 0px)) 18px 10px; }
+.escritorio-titulo { font-family: var(--f-titulo); font-style: italic; color: var(--tinta-3); font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.escritorio-cuenta { color: var(--tinta-3); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.escritorio-texto { flex: 1; width: 100%; max-width: 40em; margin: 0 auto; border: 0; outline: 0; resize: none; background: transparent; color: var(--tinta);
+  font-family: "Literata", Georgia, serif; font-size: 20px; line-height: 1.65; padding: 6vh 24px 55vh; box-sizing: border-box; caret-color: var(--amarillo); }
+.escritorio-texto::placeholder { color: var(--tinta-3); }
+@media (max-width: 500px) { .escritorio-texto { font-size: 18px; padding: 3vh 20px 55vh; } }
+.escritorio-espejo { position: absolute; visibility: hidden; top: 0; left: -9999px; white-space: pre-wrap; overflow-wrap: break-word; word-wrap: break-word; }
+
+/* Acepción de tu libro */
+.definiciones.elegibles { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-direction: column; gap: 4px; counter-reset: def; }
+.definiciones.elegibles > li { display: flex; align-items: flex-start; gap: 4px; border-left: 3px solid transparent; border-radius: 0 8px 8px 0; padding: 2px 0 2px 6px; counter-increment: def; }
+.definiciones.elegibles > li.oculta { display: none; }
+.definiciones.elegibles.ver-ocultas > li.oculta { display: flex; opacity: .5; }
+.definiciones.elegibles > li.elegida { border-left-color: var(--amarillo); background: color-mix(in srgb, var(--amarillo) 12%, transparent); }
+.def-elegir { flex: 1; text-align: left; border: 0; background: transparent; color: var(--tinta-2); font: inherit; font-size: 15px; line-height: 1.45; padding: 4px 2px; }
+.def-elegir::before { content: counter(def) ". "; color: var(--tinta-3); font-variant-numeric: tabular-nums; }
+.def-elegir small { display: block; color: var(--tinta-3); font-style: italic; font-size: 13px; margin-top: 2px; }
+.elegida .def-elegir { color: var(--tinta); }
+.def-ocultar { flex: none; width: 30px; height: 30px; border: 0; background: transparent; color: var(--tinta-3); font-size: 17px; border-radius: 50%; }
+.def-ocultar:hover { background: var(--hoja-2); }
+.def-propia-li { align-items: center !important; }
+.def-propia-li textarea { flex: 1; min-height: 44px; }
+.def-marca { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--tinta-3); background: transparent; margin: 0 2px; }
+.def-marca[aria-pressed="true"] { border-color: var(--amarillo); background: var(--amarillo); box-shadow: inset 0 0 0 3px var(--hoja); }
+.def-nueva { counter-increment: none !important; }
+.def-escribir { border: 0; background: transparent; color: var(--acento); font: inherit; font-weight: 600; font-size: 15px; display: flex; align-items: center; gap: 6px; padding: 6px 2px; }
+.def-escribir .icono { width: 16px; height: 16px; }
+.pie-definiciones { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.pie-definiciones .nota-pequena { flex: 1; margin: 0; }
+
+/* Imagen de una palabra */
+.imagen-palabra { margin: 4px 0 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.imagen-palabra img { max-width: 100%; max-height: 220px; border-radius: 10px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .12); }
+.imagen-palabra figcaption { font-size: 12px; color: var(--tinta-3); }
+.imagen-palabra.rota img { display: none; }
+.imagen-palabra.rota figcaption::before { content: "La imagen no se puede cargar ahora. "; }
+.rejilla-imagenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-top: 8px; }
+.candidato-imagen { display: flex; flex-direction: column; gap: 4px; border: 0; padding: 0; background: transparent; text-align: left; color: var(--tinta-2); font-size: 12px; }
+.candidato-imagen img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: var(--hoja-2); }
+.candidato-imagen.picto img { object-fit: contain; background: #fff; padding: 6px; box-sizing: border-box; }
+.candidato-imagen span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.candidato-imagen.cargando { opacity: .5; }
+.candidato-imagen:focus-visible img { outline: 3px solid var(--amarillo); outline-offset: 2px; }
+.pie-candidatos { flex-wrap: wrap; margin-top: 6px; }
+.imagen-tarjeta { display: block; max-width: 70%; max-height: 150px; margin: 0 auto 10px; border-radius: 10px; background: #fff; object-fit: contain; }
 </style>
 </head>
 <body>
@@ -986,6 +1062,8 @@ body.con-mesilla { overflow: hidden; }
   <symbol id="i-altavoz" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
   <symbol id="i-tarjetas" viewBox="0 0 24 24"><rect x="3" y="7" width="14" height="12" rx="2"/><path d="M7 7V5h12a2 2 0 0 1 2 2v10h-4"/></symbol>
   <symbol id="i-copiar" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/></symbol>
+  <symbol id="i-imprimir" viewBox="0 0 24 24"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></symbol>
+  <symbol id="i-compartir" viewBox="0 0 24 24"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 11v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8"/></symbol>
 </svg>
 
 <script defer src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
